@@ -22,7 +22,7 @@ constexpr float kLampOn = 0.5f;                       // a PWM-dimmed lamp count
 // The VU button's lamp is off for input, half lit for gain reduction, fully lit for output (the firmware dims it to about 0, 0.2 and 0.9).
 float vuLit(float lamp) { return lamp > 0.6f ? 1.f : lamp > 0.1f ? 0.5f : 0.f; }
 const char* vuState(float lamp) { return lamp > 0.6f ? "output" : lamp > 0.1f ? "gain reduction" : "input"; }
-// Holding VU and then pressing MODE switches the sidechain (found in the firmware, see the notes). The engine does the timing (Engine::requestVuModeCombo).
+// Holding VU and then pressing MODE switches the sidechain (as in the pedal's manual). The engine does the timing (Engine::requestVuModeCombo).
 
 struct KnobBinding { const char* name; int knob; const char* title; };
 constexpr KnobBinding kKnobs[] = {

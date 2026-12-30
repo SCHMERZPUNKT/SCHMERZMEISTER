@@ -1,5 +1,5 @@
-// The pedal as an audio engine: the emulated machine (mcu.h), its controls and lamps as found by probing
-// (notes repo, SCHMERZMEISTER/findings-controls.md), and the glue between a host at any sample rate and the firmware's fixed 96 kHz.
+// The pedal as an audio engine: the emulated machine (mcu.h), its controls and lamps,
+// and the glue between a host at any sample rate and the firmware's fixed 96 kHz.
 #pragma once
 #include <atomic>
 #include <memory>
@@ -68,7 +68,7 @@ public:
     float stored(int mode, int band) const { return stored_[mode][band].load(std::memory_order_relaxed); }
     int mode() const { return mode_.load(std::memory_order_relaxed); }   // the pedal's current mode, from its lamps
     void setButton(int b, bool down) { btn_[b].store(down); }
-    // Holding VU and pressing MODE is a command of its own (it toggles the sidechain; found in the firmware, see the notes). Call this when VU is being
+    // Holding VU and pressing MODE is a command of its own (it toggles the sidechain, as in the pedal's manual). Call this when VU is being
     // or has just been released by the user: the engine keeps VU down until the firmware has seen it held for its long-press time (a shorter hold would
     // also step the VU mode when it is let go), taps MODE, then lets go of both. All in the firmware's own time, so it does not depend on the host.
     void requestVuModeCombo() { wantCombo_.store(1); }

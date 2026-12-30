@@ -19,7 +19,7 @@ for p in patches/*.patch; do
     if git -C external/dynarmic apply --check "../../$p" 2>/dev/null; then git -C external/dynarmic apply "../../$p"; fi
 done
 
-# JUCE for the plugin (VST3, AU, standalone). Free use of JUCE 8 is under AGPLv3; this project is private and personal.
+# JUCE for the plugin (VST3, AU, standalone). Free use of JUCE 8 is under AGPLv3.
 JUCE_TAG=8.0.15
 if [ ! -d external/JUCE ]; then
     git clone -q --depth 1 --branch "$JUCE_TAG" https://github.com/juce-framework/JUCE.git external/JUCE
