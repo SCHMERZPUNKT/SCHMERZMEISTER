@@ -143,11 +143,14 @@ void MeisterProcessor::timerCallback() {
 juce::String MeisterProcessor::statusText() const {
     if (failed_) return "No firmware image found: choose the folder or file with FIRMWARE";
     if (!engine_.running()) return "Starting";
-    return "Running   Latency " + juce::String(1000.0 * engine_.latencySamples() / rate_, 1) + " ms   Load " + juce::String(juce::roundToInt(engine_.cpuLoad() * 100)) + " %";
+    return "Running   Load " + juce::String(juce::roundToInt(engine_.cpuLoad() * 100)) + " %";
 }
+
+juce::String MeisterProcessor::latencyText() const { return "Latency " + juce::String(1000.0 * engine_.latencySamples() / rate_, 1) + " ms"; }
 
 void MeisterProcessor::getStateInformation(juce::MemoryBlock& dest) {
     juce::ValueTree s("SCHMERZMEISTER");
+    if (editorWidth_.load() > 0) s.setProperty("editorWidth", editorWidth_.load(), nullptr);
     for (auto* p : getParameters()) if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(p)) s.setProperty(withId->paramID, p->getValue(), nullptr);
     auto flash = engine_.running() ? engine_.saveFlash() : userFlash_;
     bool blank = true; for (auto v : flash) if (v != 0xFF) { blank = false; break; }
@@ -158,6 +161,7 @@ void MeisterProcessor::getStateInformation(juce::MemoryBlock& dest) {
 void MeisterProcessor::setStateInformation(const void* data, int size) {
     auto s = juce::ValueTree::readFromData(data, (size_t)size);
     if (!s.isValid()) return;
+    if (s.hasProperty("editorWidth")) editorWidth_.store((int)s["editorWidth"]);
     for (auto* p : getParameters()) if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*>(p)) if (s.hasProperty(withId->paramID)) p->setValueNotifyingHost((float)(double)s[withId->paramID]);
     if (auto* mb = s["flash"].getBinaryData()) {
         userFlash_.assign((const uint8_t*)mb->getData(), (const uint8_t*)mb->getData() + mb->getSize());

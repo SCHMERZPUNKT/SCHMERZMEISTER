@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- New editor from the design: sprite sheets and printed panel drawn from the manifest (Resources/ui, embedded), one component for all sprites, circular input
+  areas, knob pointers drawn in code, LED glow, keyboard control and accessibility (names, values, checked state, focus ring). Size 75 % to 200 %, kept in the state.
+  The firmware's own meter, mode, preset and engaged lamps are shown (the VU button is lit for the output). The old drawn panel and the separate mute lamps are gone.
 - The three band knobs have a value per mode (eq, comp, m/side): nine host parameters. The panel's band knobs show the current mode's value, and a mode change moves
   the virtual knob so the firmware's pickup holds that bank's value. After a preset recall the parameters take on what the firmware stored.
 - Parameter ids: eq bank unchanged (`low`, `mid`, `high`), new `comp_*` and `ms_*`.

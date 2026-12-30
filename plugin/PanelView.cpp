@@ -1,157 +1,223 @@
 #include "PanelView.h"
 
-#include "BarStyle.h"
 #include "Processor.h"
 
 namespace {
-const juce::Colour kPanel(0xffd9dadd), kInk(0xff1b1c1f), kInkSoft(0xff4a4c52), kAmber(0xffffa21f), kRed(0xffff3b2f), kOrange(0xffff7a1f), kPurple(0xffb04bff);
-juce::Font label(float size, bool bold = false, float spacing = 0.04f) { return juce::Font(bar::font(size, bold ? 2 : 0, spacing)); }
+
+// A lit mute button means the band is muted. The one place to change if the other way round is wanted.
+constexpr bool kLitMeansMuted = true;
+// The VU button is lit when the VU shows the output, unlit when it shows the input (or the gain reduction).
+constexpr float kLampOn = 0.5f;                       // a PWM-dimmed lamp counts as lit above this brightness
+
+struct KnobBinding { const char* name; int knob; const char* title; };
+constexpr KnobBinding kKnobs[] = {
+    {"volume", sm::kVolume, "Volume"}, {"threshold", sm::kThreshold, "Threshold"}, {"inputGain", sm::kInputGain, "Input gain"},
+    {"lowBand", sm::kLow, "Low band"}, {"midBand", sm::kMid, "Mid band"}, {"highBand", sm::kHigh, "High band"}};
+struct SwitchBinding { const char* name; int button; const char* title; bool illuminated; };
+constexpr SwitchBinding kSwitches[] = {
+    {"vuButton", sm::kVu, "VU shows output", true}, {"muteLow", sm::kMuteLow, "Mute low band", true}, {"muteMid", sm::kMuteMid, "Mute mid band", true},
+    {"muteHigh", sm::kMuteHigh, "Mute high band", true}, {"mode", sm::kMode, "Mode", false}, {"bypass", sm::kBypass, "Bypass", false}, {"preset", sm::kPreset, "Preset", false}};
+constexpr const char* kModeNames[3] = {"eq", "comp", "m/side"};   // engine mode order
+
+const KnobBinding* knobFor(const juce::String& name) { for (auto& k : kKnobs) if (name == k.name) return &k; return nullptr; }
+const SwitchBinding* switchFor(const juce::String& name) { for (auto& s : kSwitches) if (name == s.name) return &s; return nullptr; }
+
+// The VU LEDs are named by their level; the firmware's meter lamps run from the lowest level up, on both sides.
+int meterIndex(const juce::String& name) {
+    static const int levels[7] = {-20, -10, -6, -3, 0, 3, 6};
+    const int level = name.substring(3).getIntValue();
+    for (int i = 0; i < 7; ++i) if (levels[i] == level) return i;
+    return -1;
+}
+
+void drawFocusRing(juce::Graphics& g, juce::Point<float> centre, float radius) {
+    g.setColour(juce::Colours::black.withAlpha(0.8f)); g.drawEllipse(centre.x - radius - 1, centre.y - radius - 1, (radius + 1) * 2, (radius + 1) * 2, 4.f);
+    g.setColour(juce::Colour(0xffffd54a)); g.drawEllipse(centre.x - radius, centre.y - radius, radius * 2, radius * 2, 2.f);
+}
+constexpr float kMargin = 5.f;   // the input component reaches this far beyond the hit circle so that a focus ring fits
+
 }  // namespace
 
-PanelView::PanelView(MeisterProcessor& owner) : processor_(owner) {}
+// ---- knobs ------------------------------------------------------------------------------------------------------------------------------
 
-const std::vector<PanelView::Item>& PanelView::items() {
-    static const std::vector<Item> v = {
-        {Kind::Knob, sm::kVolume, 214, 128, 22, "VOLUME"}, {Kind::Knob, sm::kThreshold, 322, 128, 22, "THRESHOLD"}, {Kind::Knob, sm::kInputGain, 437, 128, 22, "INPUT GAIN"},
-        {Kind::Knob, sm::kLow, 214, 215, 22, "LOW BAND"}, {Kind::Knob, sm::kMid, 322, 215, 22, "MID BAND"}, {Kind::Knob, sm::kHigh, 437, 215, 22, "HIGH BAND"},
-        {Kind::Ring, sm::kVu, 105, 128, 27, "VU"}, {Kind::Dark, sm::kMode, 104, 305, 20, "MODE"},
-        {Kind::Round, sm::kMuteLow, 214, 305, 22, "MUTE"}, {Kind::Round, sm::kMuteMid, 322, 305, 22, "MUTE"}, {Kind::Round, sm::kMuteHigh, 437, 305, 22, "MUTE"},
-        {Kind::Foot, sm::kBypass, 75, 452, 36, "BYPASS"}, {Kind::Foot, sm::kPreset, 478, 452, 34, "PRESET"}};
-    return v;
+struct PanelView::Knob : juce::Component {
+    Knob(PanelView& o, const ui::Control& c, const KnobBinding& b) : owner(o), control(c), binding(b) {
+        setBounds(juce::Rectangle<float>(c.centre.x - c.hitRadius - kMargin, c.centre.y - c.hitRadius - kMargin, (c.hitRadius + kMargin) * 2, (c.hitRadius + kMargin) * 2).toNearestInt());
+        setWantsKeyboardFocus(true); setMouseCursor(juce::MouseCursor::UpDownResizeCursor); setTitle(binding.title);
+    }
+    juce::AudioParameterFloat* param() const { return owner.processor_.knob(binding.knob); }
+    juce::Point<float> middle() const { return control.centre - getPosition().toFloat(); }
+    bool hitTest(int x, int y) override { return juce::Point<float>((float)x, (float)y).getDistanceFrom(middle()) <= control.hitRadius; }
+
+    void set(float v) { auto* p = param(); p->setValueNotifyingHost(juce::jlimit(0.f, 1.f, v)); }
+    void nudge(float d) { auto* p = param(); p->beginChangeGesture(); set(p->get() + d); p->endChangeGesture(); }
+
+    void mouseDown(const juce::MouseEvent&) override { auto* p = param(); p->beginChangeGesture(); start = p->get(); }
+    void mouseDrag(const juce::MouseEvent& e) override { set(start - (float)e.getDistanceFromDragStartY() * (e.mods.isShiftDown() ? 0.001f : 0.005f)); }   // up is more
+    void mouseUp(const juce::MouseEvent&) override { param()->endChangeGesture(); }
+    void mouseDoubleClick(const juce::MouseEvent&) override { auto* p = param(); p->beginChangeGesture(); p->setValueNotifyingHost(static_cast<juce::AudioProcessorParameter*>(p)->getDefaultValue()); p->endChangeGesture(); }
+    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override { nudge(w.deltaY * (e.mods.isShiftDown() ? 0.02f : 0.1f)); }
+    bool keyPressed(const juce::KeyPress& k) override {
+        const float fine = k.getModifiers().isShiftDown() ? 0.1f : 1.f;
+        if (k.getKeyCode() == juce::KeyPress::upKey || k.getKeyCode() == juce::KeyPress::rightKey) { nudge(0.01f * fine); return true; }
+        if (k.getKeyCode() == juce::KeyPress::downKey || k.getKeyCode() == juce::KeyPress::leftKey) { nudge(-0.01f * fine); return true; }
+        if (k.getKeyCode() == juce::KeyPress::pageUpKey) { nudge(0.1f); return true; }
+        if (k.getKeyCode() == juce::KeyPress::pageDownKey) { nudge(-0.1f); return true; }
+        if (k.getKeyCode() == juce::KeyPress::homeKey) { auto* p = param(); p->beginChangeGesture(); set(0.f); p->endChangeGesture(); return true; }
+        if (k.getKeyCode() == juce::KeyPress::endKey) { auto* p = param(); p->beginChangeGesture(); set(1.f); p->endChangeGesture(); return true; }
+        return false;
+    }
+    void focusGained(FocusChangeType cause) override { ring = cause == focusChangedByTabKey; repaint(); }
+    void focusLost(FocusChangeType) override { ring = false; repaint(); }
+    void paint(juce::Graphics& g) override { if (ring) drawFocusRing(g, middle(), control.hitRadius + 1.5f); }
+
+    struct Value : juce::AccessibilityValueInterface {
+        explicit Value(Knob& k) : knob(k) {}
+        bool isReadOnly() const override { return false; }
+        double getCurrentValue() const override { return knob.param()->get() * 100.0; }
+        juce::String getCurrentValueAsString() const override { auto* p = static_cast<juce::AudioProcessorParameter*>(knob.param()); return p->getText(p->getValue(), 16); }
+        void setValue(double v) override { knob.nudge((float)(v / 100.0) - knob.param()->get()); }
+        void setValueAsString(const juce::String& s) override { setValue(s.getDoubleValue()); }
+        AccessibleValueRange getRange() const override { return {{0.0, 100.0}, 1.0}; }
+        Knob& knob;
+    };
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override {
+        return std::make_unique<juce::AccessibilityHandler>(*this, juce::AccessibilityRole::slider, juce::AccessibilityActions(), juce::AccessibilityHandler::Interfaces{std::make_unique<Value>(*this)});
+    }
+
+    PanelView& owner; const ui::Control& control; KnobBinding binding;
+    float start = 0; bool ring = false;
+};
+
+// ---- buttons and footswitches ---------------------------------------------------------------------------------------------------------
+
+struct PanelView::Switch : juce::Component {
+    Switch(PanelView& o, int controlIndex, const ui::Control& c, const SwitchBinding& b) : owner(o), index(controlIndex), control(c), binding(b) {
+        setBounds(juce::Rectangle<float>(c.centre.x - c.hitRadius - kMargin, c.centre.y - c.hitRadius - kMargin, (c.hitRadius + kMargin) * 2, (c.hitRadius + kMargin) * 2).toNearestInt());
+        setWantsKeyboardFocus(true); setMouseCursor(juce::MouseCursor::PointingHandCursor); setTitle(binding.title);
+    }
+    juce::Point<float> middle() const { return control.centre - getPosition().toFloat(); }
+    bool hitTest(int x, int y) override { return juce::Point<float>((float)x, (float)y).getDistanceFrom(middle()) <= control.hitRadius; }
+    bool lit() const { return binding.illuminated && owner.model_.value[(size_t)index] >= 2.f; }
+
+    // The firmware sees a real press for as long as the button is held (a long press is a different command, so it matters).
+    void press(bool down) { if (pressed == down) return; pressed = down; owner.processor_.button(binding.button, down); owner.refresh(); }
+    void tap() { press(true); juce::Timer::callAfterDelay(100, [safe = juce::Component::SafePointer<Switch>(this)] { if (safe != nullptr) safe->press(false); }); }
+    void mouseDown(const juce::MouseEvent&) override { press(true); }
+    void mouseUp(const juce::MouseEvent&) override { press(false); }
+    bool keyPressed(const juce::KeyPress& k) override { if (k == juce::KeyPress::returnKey) { tap(); return true; } return k == juce::KeyPress::spaceKey; }
+    bool keyStateChanged(bool) override { press(juce::KeyPress::isKeyCurrentlyDown(juce::KeyPress::spaceKey)); return false; }
+    void focusGained(FocusChangeType cause) override { ring = cause == focusChangedByTabKey; repaint(); }
+    void focusLost(FocusChangeType) override { ring = false; press(false); repaint(); }
+    void paint(juce::Graphics& g) override { if (ring) drawFocusRing(g, middle(), control.hitRadius + 1.5f); }
+
+    struct Handler : juce::AccessibilityHandler {
+        Handler(Switch& s) : juce::AccessibilityHandler(s, s.binding.illuminated ? juce::AccessibilityRole::toggleButton : juce::AccessibilityRole::button,
+                                                         juce::AccessibilityActions().addAction(juce::AccessibilityActionType::press, [&s] { s.tap(); })), sw(s) {}
+        juce::AccessibleState getCurrentState() const override {
+            auto state = juce::AccessibilityHandler::getCurrentState();
+            if (!sw.binding.illuminated) return state;
+            state = state.withCheckable();
+            return sw.lit() ? state.withChecked() : state;
+        }
+        Switch& sw;
+    };
+    std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override { return std::make_unique<Handler>(*this); }
+
+    PanelView& owner; int index; const ui::Control& control; SwitchBinding binding;
+    bool pressed = false, ring = false;
+};
+
+// ---- the panel ------------------------------------------------------------------------------------------------------------------------
+
+PanelView::PanelView(MeisterProcessor& owner) : processor_(owner), painter_(ui::Assets::get()) {
+    const auto& assets = ui::Assets::get();
+    model_ = ui::Model::sample(assets);
+    setInterceptsMouseClicks(false, true);
+    setOpaque(true);
+    setTitle("SCHMERZMEISTER panel");
+    setFocusContainerType(FocusContainerType::focusContainer);
+    inputOf_.assign(assets.controls().size(), -1);
+    for (size_t i = 0; i < assets.controls().size(); ++i) {
+        const auto& c = assets.controls()[i];
+        std::unique_ptr<juce::Component> input;
+        if (c.type == ui::Type::knob) { if (auto* b = knobFor(c.name)) input = std::make_unique<Knob>(*this, c, *b); else ui::fail("no parameter for knob " + c.name); }
+        else if (c.type != ui::Type::led) { if (auto* b = switchFor(c.name)) input = std::make_unique<Switch>(*this, (int)i, c, *b); else ui::fail("no switch for button " + c.name); }
+        else if (c.name.startsWith("vu") ? meterIndex(c.name) < 0 : !(c.name == "modeMSide" || c.name == "modeComp" || c.name == "modeEq" || c.name == "preset1" || c.name == "preset2" || c.name == "preset3" || c.name == "bypassLed"))
+            ui::fail("no lamp for LED " + c.name);
+        if (input != nullptr) { inputOf_[i] = (int)inputs_.size(); addAndMakeVisible(*input); inputs_.push_back(std::move(input)); }
+    }
 }
 
-const PanelView::Item* PanelView::hit(juce::Point<int> p) const {
-    for (auto& it : items()) if (p.toFloat().getDistanceFrom({it.x, it.y}) <= it.r + 6) return &it;
-    return nullptr;
+PanelView::~PanelView() = default;
+
+juce::Component* PanelView::control(const juce::String& name) const {
+    const int i = ui::Assets::get().indexOf(name);
+    return i >= 0 && inputOf_[(size_t)i] >= 0 ? inputs_[(size_t)inputOf_[(size_t)i]].get() : nullptr;
 }
 
-void PanelView::drawLamp(juce::Graphics& g, float x, float y, float level, juce::Colour c, float r) const {
-    level = juce::jlimit(0.f, 1.f, level);
-    g.setColour(juce::Colour(0xff6b4a2a).withAlpha(0.55f)); g.fillEllipse(x - r, y - r, r * 2, r * 2);   // the dark lens
-    if (level > 0.03f) {
-        g.setColour(c.withAlpha(0.28f * level)); g.fillEllipse(x - r * 2, y - r * 2, r * 4, r * 4);
-        g.setGradientFill(juce::ColourGradient(c.brighter(0.6f).withAlpha(level), x - r * 0.3f, y - r * 0.3f, c.darker(0.2f).withAlpha(level), x + r, y + r, true));
-        g.fillEllipse(x - r, y - r, r * 2, r * 2);
-    }
-    g.setColour(juce::Colours::black.withAlpha(0.45f)); g.drawEllipse(x - r, y - r, r * 2, r * 2, 0.8f);
+double PanelView::pixelScale() const {
+    const auto screen = getScreenBounds();
+    const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect(screen);
+    const double scale = (screen.isEmpty() ? (double)kWidth : (double)screen.getWidth()) * (display != nullptr ? display->scale : 1.0) / ui::kDesignSize;
+    return juce::jlimit(0.25, 8.0, scale);
 }
 
-void PanelView::paint(juce::Graphics& g) {
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xffe2e3e6), 0, 0, juce::Colour(0xffcfd0d4), 0, (float)kHeight, false));
-    g.fillRect(getLocalBounds());
-    g.setColour(juce::Colours::white.withAlpha(0.5f)); g.drawRect(getLocalBounds().reduced(6), 1);
-    const auto leds = processor_.engine().leds();
-
-    // VU lamps: seven per side, bottom of the scale towards the centre
-    static const char* scale[7] = {"-20", "-10", "-6", "-3", "0", "+3", "+6"};
-    for (int n = 0; n < 7; ++n) {
-        const juce::Colour c = n == 6 ? kRed : n == 5 ? kOrange : kAmber;
-        const float lx = 87 + (6 - n) * 26.3f, rx = 316 + n * 26.7f;
-        drawLamp(g, lx, 80, leds.meterL[n], c); drawLamp(g, rx, 80, leds.meterR[n], c);
-        g.setColour(kInkSoft); g.setFont(label(8.5f)); g.drawText(scale[n], juce::Rectangle<float>(lx - 14, 58, 28, 12), juce::Justification::centred);
-        g.drawText(scale[n], juce::Rectangle<float>(rx - 14, 58, 28, 12), juce::Justification::centred);
-    }
-    g.setColour(kInk); g.setFont(label(10, true)); g.drawText("L", juce::Rectangle<float>(258, 72, 16, 16), juce::Justification::centred); g.drawText("R", juce::Rectangle<float>(292, 72, 16, 16), juce::Justification::centred);
-    g.setColour(kInkSoft); g.setFont(label(8.5f)); g.drawText("dB", juce::Rectangle<float>(265, 56, 36, 12), juce::Justification::centred);
-    g.setColour(kInk.withAlpha(0.35f)); g.drawLine(283, 70, 283, 90, 1.0f);
-
-    // Mode lamps (top to bottom: m/side, comp, eq)
-    static const char* modes[3] = {"m/side", "comp", "eq"};
-    for (int i = 0; i < 3; ++i) {
-        const float y = 211 + i * 27.f;
-        drawLamp(g, 98, y, leds.mode[i], kAmber);
-        g.setColour(kInk); g.setFont(label(10.5f, true)); g.drawText(modes[i], juce::Rectangle<float>(20, y - 8, 66, 16), juce::Justification::centredRight);
-    }
-    // Preset lamps
-    for (int i = 0; i < 3; ++i) {
-        const float x = 421 + i * 21.5f;
-        drawLamp(g, x, 389, leds.preset[i], kAmber, 4.f);
-        g.setColour(kInk); g.setFont(label(9.5f, true)); g.drawText(juce::String(i + 1), juce::Rectangle<float>(x - 8, 398, 16, 12), juce::Justification::centred);
-    }
-    drawLamp(g, 75, 403, leds.engaged, kPurple, 4.5f);
-
-    // Controls
-    for (auto& it : items()) {
-        const juce::Point<float> c(it.x, it.y); const bool down = held_ == &it;
-        if (it.kind == Kind::Knob) {
-            auto* p = processor_.knob(it.index); const float v = p->get();
-            g.setColour(kInkSoft);
-            for (int t = 0; t <= 6; ++t) {      // scale ticks, 270 degrees
-                const float a = juce::degreesToRadians(-135.f + 270.f * t / 6.f);
-                g.drawLine(c.x + std::sin(a) * (it.r + 6), c.y - std::cos(a) * (it.r + 6), c.x + std::sin(a) * (it.r + 12), c.y - std::cos(a) * (it.r + 12), 1.2f);
-            }
-            g.setGradientFill(juce::ColourGradient(juce::Colour(0xff4a4c52), c.x - it.r * 0.5f, c.y - it.r * 0.6f, juce::Colour(0xff101114), c.x + it.r, c.y + it.r, true));
-            g.fillEllipse(c.x - it.r, c.y - it.r, it.r * 2, it.r * 2);
-            g.setColour(juce::Colours::white.withAlpha(0.12f)); g.drawEllipse(c.x - it.r + 0.5f, c.y - it.r + 0.5f, it.r * 2 - 1, it.r * 2 - 1, 1.f);
-            const float a = juce::degreesToRadians(-135.f + 270.f * v);
-            g.setColour(juce::Colours::white); g.drawLine(c.x + std::sin(a) * 5, c.y - std::cos(a) * 5, c.x + std::sin(a) * (it.r - 3), c.y - std::cos(a) * (it.r - 3), 2.4f);
-            g.setColour(kInk); g.setFont(label(10.5f, true)); g.drawText(it.name, juce::Rectangle<float>(it.x - 55, it.y + 36, 110, 14), juce::Justification::centred);
-        } else if (it.kind == Kind::Foot) {
-            g.setGradientFill(juce::ColourGradient(juce::Colour(0xfff4f4f6), c.x - it.r * 0.6f, c.y - it.r * 0.7f, juce::Colour(0xff9a9ca3), c.x + it.r, c.y + it.r, true));
-            g.fillEllipse(c.x - it.r, c.y - it.r, it.r * 2, it.r * 2);
-            g.setColour(kInk); g.drawEllipse(c.x - it.r, c.y - it.r, it.r * 2, it.r * 2, 3.f);
-            g.setColour(juce::Colours::white.withAlpha(down ? 0.0f : 0.55f)); g.fillEllipse(c.x - it.r * 0.55f, c.y - it.r * 0.7f, it.r * 1.1f, it.r * 0.7f);
-            if (down) { g.setColour(juce::Colours::black.withAlpha(0.25f)); g.fillEllipse(c.x - it.r, c.y - it.r, it.r * 2, it.r * 2); }
+void PanelView::buildModel(ui::Model& m) {
+    const auto& assets = ui::Assets::get();
+    const auto& controls = assets.controls();
+    m.value.resize(controls.size());
+    m.showPointers = assets.showPointers(); m.glow = true;
+    auto& engine = processor_.engine();
+    const bool running = engine.running();
+    const auto leds = engine.leds();
+    for (size_t i = 0; i < controls.size(); ++i) {
+        const auto& c = controls[i];
+        float& v = m.value[i];
+        if (c.type == ui::Type::knob) {
+            const auto* b = knobFor(c.name);
+            const float position = b != nullptr ? processor_.knob(b->knob)->get() : 0.5f;
+            v = c.angleMin + (c.angleMax - c.angleMin) * position;
+        } else if (c.type == ui::Type::led) {
+            bool on = false;
+            if (running) {
+                if (c.name.startsWith("vuL")) on = leds.meterL[meterIndex(c.name)] > kLampOn;
+                else if (c.name.startsWith("vuR")) on = leds.meterR[meterIndex(c.name)] > kLampOn;
+                else if (c.name == "modeMSide") on = leds.mode[0] > kLampOn;
+                else if (c.name == "modeComp") on = leds.mode[1] > kLampOn;
+                else if (c.name == "modeEq") on = leds.mode[2] > kLampOn;
+                else if (c.name == "preset1") on = leds.preset[0] > kLampOn;
+                else if (c.name == "preset2") on = leds.preset[1] > kLampOn;
+                else if (c.name == "preset3") on = leds.preset[2] > kLampOn;
+                else if (c.name == "bypassLed") on = leds.engaged > kLampOn;
+            } else if (c.name == "bypassLed") on = !processor_.bypassParameter()->get();   // until the firmware is up: what the parameter says
+            v = on ? 1.f : 0.f;
         } else {
-            const bool dark = it.kind == Kind::Dark;
-            g.setGradientFill(dark ? juce::ColourGradient(juce::Colour(0xff3a3b40), c.x - 8, c.y - 10, juce::Colour(0xff0e0f11), c.x + 14, c.y + 14, true)
-                                   : juce::ColourGradient(juce::Colour(0xfffafafb), c.x - 8, c.y - 10, juce::Colour(0xffb6b8be), c.x + 14, c.y + 14, true));
-            g.fillEllipse(c.x - it.r, c.y - it.r, it.r * 2, it.r * 2);
-            g.setColour(dark ? juce::Colours::black : kInkSoft); g.drawEllipse(c.x - it.r, c.y - it.r, it.r * 2, it.r * 2, 2.f);
-            if (it.kind == Kind::Ring) { g.setColour(kInkSoft.withAlpha(0.6f)); g.drawEllipse(c.x - it.r - 4, c.y - it.r - 4, it.r * 2 + 8, it.r * 2 + 8, 3.f); drawLamp(g, c.x, c.y, leds.vu, kAmber, 5.f); }
-            if (it.kind == Kind::Round) drawLamp(g, c.x, c.y - it.r - 9, leds.mute[it.index - sm::kMuteLow], kAmber, 3.5f);
-            if (down) { g.setColour(juce::Colours::black.withAlpha(0.22f)); g.fillEllipse(c.x - it.r, c.y - it.r, it.r * 2, it.r * 2); }
+            const auto* b = switchFor(c.name);
+            const auto* sw = inputOf_[i] >= 0 ? static_cast<const Switch*>(inputs_[(size_t)inputOf_[i]].get()) : nullptr;   // only switches have a pressed state
+            bool lit = false;
+            if (b != nullptr && b->illuminated) {
+                if (b->button == sm::kVu) lit = running && leds.vu > kLampOn;
+                else {
+                    const int band = b->button - sm::kMuteLow;
+                    const bool muted = running ? engine.muted(band) : processor_.muteParameter(band)->get();
+                    lit = muted == kLitMeansMuted;
+                }
+            }
+            v = (float)((sw != nullptr && sw->pressed ? 1 : 0) + (lit && c.frames >= 4 ? 2 : 0));
         }
     }
-
-    // Marking text
-    g.setColour(kInk);
-    auto text = [&](const juce::String& s, float x, float y, float w, float size = 9.5f, bool bold = false) { g.setFont(label(size, bold)); g.drawText(s, juce::Rectangle<float>(x - w / 2, y - 7, w, 14), juce::Justification::centred); };
-    g.setColour(kInkSoft);
-    text("-inf", 188, 154, 30, 8.5f); text("+10 dB", 244, 154, 40, 8.5f); text("-10 dB", 291, 154, 40, 8.5f); text("+10 dB", 353, 154, 40, 8.5f); text("0 dB", 404, 154, 30, 8.5f); text("+10 dB", 470, 154, 40, 8.5f);
-    g.setColour(kInk); text("VU  IN / OUT", 105, 170, 110, 10, true);
-    text("MODE", 104, 345, 80, 10.5f, true); g.setColour(kInkSoft); text("sidechain enable", 104, 359, 110, 8.5f); text("hold to reset", 104, 371, 110, 8.5f);
-    for (auto& it : items()) if (it.kind == Kind::Round) { g.setColour(kInk); text("MUTE", it.x, 345, 60, 10.5f, true); g.setColour(kInkSoft); text("hold to enable", it.x, 359, 90, 8.5f); }
-    g.setColour(kInk); text("BYPASS", 75, 498, 80, 12, true); g.setColour(kInkSoft); text("also confirms preset load", 75, 513, 130, 8.5f);
-    g.setColour(kInk); text("PRESET", 478, 498, 80, 12, true); g.setColour(kInkSoft); text("hold to save", 478, 513, 110, 8.5f);
-    // our own mark
-    g.setColour(kInk); g.setFont(label(20, true, 0.18f)); g.drawText("SCHMERZMEISTER", juce::Rectangle<float>(140, 436, 280, 28), juce::Justification::centred);
-    g.setColour(kInkSoft); g.setFont(label(8.5f, false, 0.4f)); g.drawText("24 BIT / 96 KHZ", juce::Rectangle<float>(140, 414, 280, 12), juce::Justification::centred);
 }
 
 void PanelView::refresh() {
-    const auto l = processor_.engine().leds();
-    std::uint32_t bits = 2166136261u;   // a hash of the lamps at 16 brightness steps
-    auto add = [&](float v) { bits = (bits ^ (std::uint32_t)juce::jlimit(0, 15, juce::roundToInt(v * 15.f))) * 16777619u; };
-    for (float v : l.meterL) add(v); for (float v : l.meterR) add(v); for (float v : l.preset) add(v); for (float v : l.mode) add(v); for (float v : l.mute) add(v); add(l.engaged); add(l.vu);
-    if (bits != seen_) { seen_ = bits; repaint(); }
+    ui::Model next = model_;
+    buildModel(next);
+    for (auto& input : inputs_) if (auto* k = dynamic_cast<Knob*>(input.get())) {   // the band knobs belong to the current mode
+        juce::String title = k->binding.title;
+        if (k->binding.knob == sm::kLow || k->binding.knob == sm::kMid || k->binding.knob == sm::kHigh) title << ", " << kModeNames[juce::jlimit(0, 2, processor_.engine().mode())];
+        if (k->getTitle() != title) k->setTitle(title);
+    }
+    if (next.value != model_.value) { model_ = next; repaint(); }
 }
 
-void PanelView::mouseDown(const juce::MouseEvent& e) {
-    held_ = hit(e.getPosition());
-    if (!held_) return;
-    if (held_->kind == Kind::Knob) { auto* p = processor_.knob(held_->index); p->beginChangeGesture(); dragStart_ = p->get(); dragY_ = e.getPosition().y; }
-    else processor_.button(held_->index, true);
-    repaint();
-}
-
-void PanelView::mouseDrag(const juce::MouseEvent& e) {
-    if (!held_ || held_->kind != Kind::Knob) return;
-    auto* p = processor_.knob(held_->index);
-    p->setValueNotifyingHost(juce::jlimit(0.f, 1.f, dragStart_ + (float)(dragY_ - e.getPosition().y) / (e.mods.isShiftDown() ? 800.f : 200.f)));
-    repaint();
-}
-
-void PanelView::mouseUp(const juce::MouseEvent&) {
-    if (!held_) return;
-    if (held_->kind == Kind::Knob) processor_.knob(held_->index)->endChangeGesture(); else processor_.button(held_->index, false);
-    held_ = nullptr; repaint();
-}
-
-void PanelView::mouseDoubleClick(const juce::MouseEvent& e) {
-    if (auto* it = hit(e.getPosition())) if (it->kind == Kind::Knob) { auto* p = processor_.knob(it->index); p->beginChangeGesture(); p->setValueNotifyingHost(MeisterProcessor::knobDefault(it->index)); p->endChangeGesture(); repaint(); }
-}
-
-void PanelView::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) {
-    if (auto* it = hit(e.getPosition())) if (it->kind == Kind::Knob) { auto* p = processor_.knob(it->index); p->setValueNotifyingHost(juce::jlimit(0.f, 1.f, p->get() + w.deltaY * 0.1f)); repaint(); }
-}
+void PanelView::paint(juce::Graphics& g) { painter_.paint(g, model_, pixelScale()); }

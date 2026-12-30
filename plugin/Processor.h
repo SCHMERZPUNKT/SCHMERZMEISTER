@@ -61,6 +61,9 @@ public:
     juce::File firmware() const;                    // the chosen file or folder (a global setting); empty: the default folder
     void setFirmware(const juce::File& fileOrFolder);
     juce::String statusText() const;
+    juce::String latencyText() const;
+    int editorWidth() const { return editorWidth_.load(); }          // the editor's size is kept with the project
+    void setEditorWidth(int w) { editorWidth_.store(w); }
 
 private:
     void parameterValueChanged(int index, float) override;
@@ -78,6 +81,7 @@ private:
     std::array<juce::AudioParameterBool*, 3> mutes_{};
     float seenStored_[3][3] = {};                   // the firmware's stored bank values at the last look (message thread)
     bool haveSeen_ = false;
+    std::atomic<int> editorWidth_{0};
     std::atomic<std::uint32_t> lastChange_{0};      // millisecond counter at the last parameter or button event
     std::atomic<bool> switchDirty_{false}, sawRunning_{false};
     std::vector<std::uint8_t> userFlash_;           // settings the firmware saved in its flash, kept with the project
