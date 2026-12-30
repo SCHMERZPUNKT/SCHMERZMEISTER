@@ -1,0 +1,14 @@
+diff --git a/src/dynarmic/frontend/A32/a32_location_descriptor.h b/src/dynarmic/frontend/A32/a32_location_descriptor.h
+index c53e75d..b2ff014 100644
+--- a/src/dynarmic/frontend/A32/a32_location_descriptor.h
++++ b/src/dynarmic/frontend/A32/a32_location_descriptor.h
+@@ -29,7 +29,8 @@ class LocationDescriptor {
+ public:
+     // Indicates bits that should be preserved within descriptors.
+     static constexpr u32 CPSR_MODE_MASK = 0x0600FE20;
+-    static constexpr u32 FPSCR_MODE_MASK = 0x07F70000;
++    // Cortex-M4F: no vector LEN/STRIDE (reserved bits are ignored), only RMode, FZ, DN, AHP
++    static constexpr u32 FPSCR_MODE_MASK = 0x07C00000;
+ 
+     LocationDescriptor(u32 arm_pc, PSR cpsr, FPSCR fpscr, bool single_stepping = false)
+             : arm_pc(arm_pc)
