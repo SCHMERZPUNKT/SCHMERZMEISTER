@@ -39,10 +39,16 @@ if (EXISTS ${CMAKE_SOURCE_DIR}/external/JUCE/CMakeLists.txt)
         VST3_CATEGORIES Fx Dynamics
         AU_MAIN_TYPE kAudioUnitType_Effect
         COPY_PLUGIN_AFTER_BUILD FALSE)
-    target_sources(SCHMERZMEISTER PRIVATE plugin/Processor.cpp plugin/Editor.cpp plugin/PanelView.cpp)
+    # The editor's artwork and manifest, embedded (Resources/ui; reference_preview.png is for the render test only and is not embedded).
+    juce_add_binary_data(SchmUiData SOURCES
+        Resources/ui/manifest.json Resources/ui/panel_print.svg Resources/ui/panel_print_2x.png
+        Resources/ui/sheets/enclosure_2x.png Resources/ui/sheets/knobs_2x.png Resources/ui/sheets/vu_2x.png Resources/ui/sheets/mutes_2x.png
+        Resources/ui/sheets/mode_2x.png Resources/ui/sheets/footswitches_2x.png Resources/ui/sheets/leds_2x.png)
+    set(SM_EDITOR_SOURCES plugin/Processor.cpp plugin/Editor.cpp plugin/PanelView.cpp plugin/PanelPaint.cpp plugin/UiAssets.cpp)
+    target_sources(SCHMERZMEISTER PRIVATE ${SM_EDITOR_SOURCES})
     target_include_directories(SCHMERZMEISTER PRIVATE plugin)
     target_compile_definitions(SCHMERZMEISTER PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0 SM_VERSION="${PROJECT_VERSION}")
-    target_link_libraries(SCHMERZMEISTER PRIVATE sm_core juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
+    target_link_libraries(SCHMERZMEISTER PRIVATE sm_core SchmUiData juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
     target_compile_options(SCHMERZMEISTER PRIVATE -Wall -Wextra)
 
     # Headless host that loads the built VST3 (tools/plugintest.cpp).
@@ -53,8 +59,15 @@ if (EXISTS ${CMAKE_SOURCE_DIR}/external/JUCE/CMakeLists.txt)
 
     # Opens the editor off screen and writes a PNG (tools/uisnapshot.cpp).
     juce_add_console_app(uisnapshot PRODUCT_NAME "uisnapshot")
-    target_sources(uisnapshot PRIVATE tools/uisnapshot.cpp plugin/Processor.cpp plugin/Editor.cpp plugin/PanelView.cpp)
+    target_sources(uisnapshot PRIVATE tools/uisnapshot.cpp ${SM_EDITOR_SOURCES})
     target_include_directories(uisnapshot PRIVATE plugin)
     target_compile_definitions(uisnapshot PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JucePlugin_Name="SCHMERZMEISTER" SM_VERSION="${PROJECT_VERSION}" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-    target_link_libraries(uisnapshot PRIVATE sm_core juce::juce_audio_processors juce::juce_audio_utils juce::juce_gui_basics juce::juce_recommended_config_flags)
+    target_link_libraries(uisnapshot PRIVATE sm_core SchmUiData juce::juce_audio_processors juce::juce_audio_utils juce::juce_gui_basics juce::juce_recommended_config_flags)
+
+    # Renders the panel from the manifest's sample state (and a stress state) and compares it with the design's reference picture (tools/uirender.cpp).
+    juce_add_console_app(uirender PRODUCT_NAME "uirender")
+    target_sources(uirender PRIVATE tools/uirender.cpp plugin/PanelPaint.cpp plugin/UiAssets.cpp)
+    target_include_directories(uirender PRIVATE plugin)
+    target_compile_definitions(uirender PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(uirender PRIVATE SchmUiData juce::juce_gui_basics juce::juce_recommended_config_flags)
 endif()

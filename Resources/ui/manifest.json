@@ -1,0 +1,1162 @@
+{
+ "plugin": "SCHMERZMEISTER",
+ "editor": [
+  560,
+  560
+ ],
+ "pixelScale": 2,
+ "units": "centre, draw, cell, radii and pointer geometry are in design units; cellPx is in PNG pixels",
+ "camera": {
+  "vanishingPoint": [
+   346.0,
+   450.0
+  ],
+  "distance": 1850.0
+ },
+ "layers": [
+  "sheets/enclosure_2x.png",
+  "ledGlow (code, optional)",
+  "controls in the order listed",
+  "knob pointers (code)",
+  "panel_print.svg"
+ ],
+ "frameOrder": "source x = frame * cellPx[0], source y = row * cellPx[1]",
+ "alpha": "straight (non premultiplied) sRGB; shadow alpha already converted for sRGB blending",
+ "showPointers": true,
+ "enclosure": {
+  "file": "sheets/enclosure_2x.png",
+  "draw": [
+   0,
+   0
+  ],
+  "size": [
+   560,
+   560
+  ],
+  "note": "transparent outside the pedal"
+ },
+ "print": {
+  "file": "panel_print.svg",
+  "png": "panel_print_2x.png",
+  "draw": [
+   0,
+   0
+  ],
+  "size": [
+   560,
+   560
+  ]
+ },
+ "logo": {
+  "file": "schmerzmeister_logo.svg",
+  "draw": [
+   149.0,
+   467.666
+  ],
+  "size": [
+   272,
+   28.668
+  ],
+  "note": "already included in panel_print.svg"
+ },
+ "drawingOrderNote": "knobs lower row before upper row; pointer: rotate about pointerGeometry.centre, 0 degrees = straight up, clockwise positive; set pointer to false per knob to hide it",
+ "ledGlow": {
+  "type": "radial gradient behind each lit LED sprite",
+  "alpha": 0.28,
+  "solidRadius": 9.3,
+  "fadeRadius": 21.8,
+  "colours": {
+   "amber": "255,170,40",
+   "orange": "255,110,25",
+   "red": "235,20,60",
+   "magenta": "225,60,215"
+  }
+ },
+ "controls": [
+  {
+   "name": "volume",
+   "sheet": "sheets/knobs_2x.png",
+   "row": 0,
+   "centre": [
+    220,
+    116.5
+   ],
+   "draw": [
+    152.0,
+    48.5
+   ],
+   "cell": [
+    136,
+    136
+   ],
+   "cellPx": [
+    272,
+    272
+   ],
+   "pointer": true,
+   "type": "knob",
+   "label": "VOLUME/mix*",
+   "frames": [
+    "body"
+   ],
+   "pointerGeometry": {
+    "centre": [
+     218.178,
+     111.677
+    ],
+    "innerRadius": 13,
+    "outerRadius": 22.2,
+    "width": 2.8,
+    "colour": "#f1f0ec"
+   },
+   "angleRange": [
+    -145,
+    145
+   ],
+   "defaultAngle": -15,
+   "hitRadius": 26
+  },
+  {
+   "name": "threshold",
+   "sheet": "sheets/knobs_2x.png",
+   "row": 1,
+   "centre": [
+    346,
+    116.5
+   ],
+   "draw": [
+    278.0,
+    48.5
+   ],
+   "cell": [
+    136,
+    136
+   ],
+   "cellPx": [
+    272,
+    272
+   ],
+   "pointer": true,
+   "type": "knob",
+   "label": "THRESHOLD",
+   "frames": [
+    "body"
+   ],
+   "pointerGeometry": {
+    "centre": [
+     346.0,
+     111.677
+    ],
+    "innerRadius": 13,
+    "outerRadius": 22.2,
+    "width": 2.8,
+    "colour": "#f1f0ec"
+   },
+   "angleRange": [
+    -145,
+    145
+   ],
+   "defaultAngle": 0,
+   "hitRadius": 26
+  },
+  {
+   "name": "inputGain",
+   "sheet": "sheets/knobs_2x.png",
+   "row": 2,
+   "centre": [
+    471.5,
+    116.5
+   ],
+   "draw": [
+    403.5,
+    48.5
+   ],
+   "cell": [
+    136,
+    136
+   ],
+   "cellPx": [
+    272,
+    272
+   ],
+   "pointer": true,
+   "type": "knob",
+   "label": "INPUT GAIN",
+   "frames": [
+    "body"
+   ],
+   "pointerGeometry": {
+    "centre": [
+     473.315,
+     111.677
+    ],
+    "innerRadius": 13,
+    "outerRadius": 22.2,
+    "width": 2.8,
+    "colour": "#f1f0ec"
+   },
+   "angleRange": [
+    -145,
+    145
+   ],
+   "defaultAngle": 0,
+   "hitRadius": 26
+  },
+  {
+   "name": "lowBand",
+   "sheet": "sheets/knobs_2x.png",
+   "row": 3,
+   "centre": [
+    220,
+    222
+   ],
+   "draw": [
+    152.0,
+    154.0
+   ],
+   "cell": [
+    136,
+    136
+   ],
+   "cellPx": [
+    272,
+    272
+   ],
+   "pointer": true,
+   "type": "knob",
+   "label": "LOW BAND",
+   "frames": [
+    "body"
+   ],
+   "pointerGeometry": {
+    "centre": [
+     218.178,
+     218.703
+    ],
+    "innerRadius": 13,
+    "outerRadius": 22.2,
+    "width": 2.8,
+    "colour": "#f1f0ec"
+   },
+   "angleRange": [
+    -145,
+    145
+   ],
+   "defaultAngle": 0,
+   "hitRadius": 26
+  },
+  {
+   "name": "midBand",
+   "sheet": "sheets/knobs_2x.png",
+   "row": 4,
+   "centre": [
+    346,
+    222
+   ],
+   "draw": [
+    278.0,
+    154.0
+   ],
+   "cell": [
+    136,
+    136
+   ],
+   "cellPx": [
+    272,
+    272
+   ],
+   "pointer": true,
+   "type": "knob",
+   "label": "MID BAND",
+   "frames": [
+    "body"
+   ],
+   "pointerGeometry": {
+    "centre": [
+     346.0,
+     218.703
+    ],
+    "innerRadius": 13,
+    "outerRadius": 22.2,
+    "width": 2.8,
+    "colour": "#f1f0ec"
+   },
+   "angleRange": [
+    -145,
+    145
+   ],
+   "defaultAngle": 0,
+   "hitRadius": 26
+  },
+  {
+   "name": "highBand",
+   "sheet": "sheets/knobs_2x.png",
+   "row": 5,
+   "centre": [
+    471.5,
+    222
+   ],
+   "draw": [
+    403.5,
+    154.0
+   ],
+   "cell": [
+    136,
+    136
+   ],
+   "cellPx": [
+    272,
+    272
+   ],
+   "pointer": true,
+   "type": "knob",
+   "label": "HIGH BAND",
+   "frames": [
+    "body"
+   ],
+   "pointerGeometry": {
+    "centre": [
+     473.315,
+     218.703
+    ],
+    "innerRadius": 13,
+    "outerRadius": 22.2,
+    "width": 2.8,
+    "colour": "#f1f0ec"
+   },
+   "angleRange": [
+    -145,
+    145
+   ],
+   "defaultAngle": 0,
+   "hitRadius": 26
+  },
+  {
+   "name": "vuButton",
+   "sheet": "sheets/vu_2x.png",
+   "row": 0,
+   "centre": [
+    94,
+    116.5
+   ],
+   "draw": [
+    54.0,
+    76.5
+   ],
+   "cell": [
+    80,
+    80
+   ],
+   "cellPx": [
+    160,
+    160
+   ],
+   "pointer": false,
+   "type": "button",
+   "label": "*VU IN OUT",
+   "frames": [
+    "released_off",
+    "pressed_off",
+    "released_on",
+    "pressed_on"
+   ],
+   "defaultFrame": 0,
+   "hitRadius": 23
+  },
+  {
+   "name": "muteLow",
+   "sheet": "sheets/mutes_2x.png",
+   "row": 0,
+   "centre": [
+    220,
+    317
+   ],
+   "draw": [
+    178.0,
+    275.0
+   ],
+   "cell": [
+    84,
+    84
+   ],
+   "cellPx": [
+    168,
+    168
+   ],
+   "pointer": false,
+   "type": "button",
+   "label": "MUTE",
+   "frames": [
+    "released_off",
+    "pressed_off",
+    "released_on",
+    "pressed_on"
+   ],
+   "defaultFrame": 0,
+   "hitRadius": 27
+  },
+  {
+   "name": "muteMid",
+   "sheet": "sheets/mutes_2x.png",
+   "row": 1,
+   "centre": [
+    346,
+    317
+   ],
+   "draw": [
+    304.0,
+    275.0
+   ],
+   "cell": [
+    84,
+    84
+   ],
+   "cellPx": [
+    168,
+    168
+   ],
+   "pointer": false,
+   "type": "button",
+   "label": "MUTE",
+   "frames": [
+    "released_off",
+    "pressed_off",
+    "released_on",
+    "pressed_on"
+   ],
+   "defaultFrame": 0,
+   "hitRadius": 27
+  },
+  {
+   "name": "muteHigh",
+   "sheet": "sheets/mutes_2x.png",
+   "row": 2,
+   "centre": [
+    471.5,
+    317
+   ],
+   "draw": [
+    429.5,
+    275.0
+   ],
+   "cell": [
+    84,
+    84
+   ],
+   "cellPx": [
+    168,
+    168
+   ],
+   "pointer": false,
+   "type": "button",
+   "label": "MUTE",
+   "frames": [
+    "released_off",
+    "pressed_off",
+    "released_on",
+    "pressed_on"
+   ],
+   "defaultFrame": 0,
+   "hitRadius": 27
+  },
+  {
+   "name": "mode",
+   "sheet": "sheets/mode_2x.png",
+   "row": 0,
+   "centre": [
+    94,
+    317
+   ],
+   "draw": [
+    56.0,
+    279.0
+   ],
+   "cell": [
+    76,
+    76
+   ],
+   "cellPx": [
+    152,
+    152
+   ],
+   "pointer": false,
+   "type": "button",
+   "label": "MODE",
+   "frames": [
+    "released",
+    "pressed"
+   ],
+   "defaultFrame": 0,
+   "hitRadius": 22
+  },
+  {
+   "name": "bypass",
+   "sheet": "sheets/footswitches_2x.png",
+   "row": 0,
+   "centre": [
+    94,
+    483
+   ],
+   "draw": [
+    22.0,
+    411.0
+   ],
+   "cell": [
+    144,
+    144
+   ],
+   "cellPx": [
+    288,
+    288
+   ],
+   "pointer": false,
+   "type": "footswitch",
+   "label": "BYPASS",
+   "frames": [
+    "released",
+    "pressed"
+   ],
+   "defaultFrame": 0,
+   "hitRadius": 34
+  },
+  {
+   "name": "preset",
+   "sheet": "sheets/footswitches_2x.png",
+   "row": 1,
+   "centre": [
+    471.5,
+    483
+   ],
+   "draw": [
+    399.5,
+    411.0
+   ],
+   "cell": [
+    144,
+    144
+   ],
+   "cellPx": [
+    288,
+    288
+   ],
+   "pointer": false,
+   "type": "footswitch",
+   "label": "PRESET",
+   "frames": [
+    "released",
+    "pressed"
+   ],
+   "defaultFrame": 0,
+   "hitRadius": 34
+  },
+  {
+   "name": "vuL+6",
+   "sheet": "sheets/leds_2x.png",
+   "row": 0,
+   "centre": [
+    64.5,
+    59.5
+   ],
+   "draw": [
+    48.5,
+    43.5
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "red",
+   "defaultFrame": 0
+  },
+  {
+   "name": "vuL+3",
+   "sheet": "sheets/leds_2x.png",
+   "row": 1,
+   "centre": [
+    94,
+    59.5
+   ],
+   "draw": [
+    78.0,
+    43.5
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "orange",
+   "defaultFrame": 0
+  },
+  {
+   "name": "vuL0",
+   "sheet": "sheets/leds_2x.png",
+   "row": 2,
+   "centre": [
+    123.5,
+    59.5
+   ],
+   "draw": [
+    107.5,
+    43.5
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "orange",
+   "defaultFrame": 0
+  },
+  {
+   "name": "vuL-3",
+   "sheet": "sheets/leds_2x.png",
+   "row": 3,
+   "centre": [
+    153,
+    59.5
+   ],
+   "draw": [
+    137.0,
+    43.5
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "amber",
+   "defaultFrame": 0
+  },
+  {
+   "name": "vuL-6",
+   "sheet": "sheets/leds_2x.png",
+   "row": 4,
+   "centre": [
+    182.5,
+    59.5
+   ],
+   "draw": [
+    166.5,
+    43.5
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "amber",
+   "defaultFrame": 0
+  },
+  {
+   "name": "vuL-10",
+   "sheet": "sheets/leds_2x.png",
+   "row": 5,
+   "centre": [
+    212,
+    59.5
+   ],
+   "draw": [
+    196.0,
+    43.5
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "amber",
+   "defaultFrame": 1
+  },
+  {
+   "name": "vuL-20",
+   "sheet": "sheets/leds_2x.png",
+   "row": 6,
+   "centre": [
+    241.5,
+    59.5
+   ],
+   "draw": [
+    225.5,
+    43.5
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "amber",
+   "defaultFrame": 1
+  },
+  {
+   "name": "vuR-20",
+   "sheet": "sheets/leds_2x.png",
+   "row": 7,
+   "centre": [
+    324,
+    59.5
+   ],
+   "draw": [
+    308.0,
+    43.5
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "amber",
+   "defaultFrame": 1
+  },
+  {
+   "name": "vuR-10",
+   "sheet": "sheets/leds_2x.png",
+   "row": 8,
+   "centre": [
+    353.5,
+    59.5
+   ],
+   "draw": [
+    337.5,
+    43.5
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "amber",
+   "defaultFrame": 1
+  },
+  {
+   "name": "vuR-6",
+   "sheet": "sheets/leds_2x.png",
+   "row": 9,
+   "centre": [
+    383,
+    59.5
+   ],
+   "draw": [
+    367.0,
+    43.5
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "amber",
+   "defaultFrame": 0
+  },
+  {
+   "name": "vuR-3",
+   "sheet": "sheets/leds_2x.png",
+   "row": 10,
+   "centre": [
+    412.5,
+    59.5
+   ],
+   "draw": [
+    396.5,
+    43.5
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "amber",
+   "defaultFrame": 0
+  },
+  {
+   "name": "vuR0",
+   "sheet": "sheets/leds_2x.png",
+   "row": 11,
+   "centre": [
+    442,
+    59.5
+   ],
+   "draw": [
+    426.0,
+    43.5
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "orange",
+   "defaultFrame": 0
+  },
+  {
+   "name": "vuR+3",
+   "sheet": "sheets/leds_2x.png",
+   "row": 12,
+   "centre": [
+    471.5,
+    59.5
+   ],
+   "draw": [
+    455.5,
+    43.5
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "orange",
+   "defaultFrame": 0
+  },
+  {
+   "name": "vuR+6",
+   "sheet": "sheets/leds_2x.png",
+   "row": 13,
+   "centre": [
+    501,
+    59.5
+   ],
+   "draw": [
+    485.0,
+    43.5
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "red",
+   "defaultFrame": 0
+  },
+  {
+   "name": "modeMSide",
+   "sheet": "sheets/leds_2x.png",
+   "row": 14,
+   "centre": [
+    94,
+    192.5
+   ],
+   "draw": [
+    78.0,
+    176.5
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "amber",
+   "defaultFrame": 0
+  },
+  {
+   "name": "modeComp",
+   "sheet": "sheets/leds_2x.png",
+   "row": 15,
+   "centre": [
+    94,
+    222
+   ],
+   "draw": [
+    78.0,
+    206.0
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "amber",
+   "defaultFrame": 0
+  },
+  {
+   "name": "modeEq",
+   "sheet": "sheets/leds_2x.png",
+   "row": 16,
+   "centre": [
+    94,
+    251.5
+   ],
+   "draw": [
+    78.0,
+    235.5
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "amber",
+   "defaultFrame": 1
+  },
+  {
+   "name": "preset1",
+   "sheet": "sheets/leds_2x.png",
+   "row": 17,
+   "centre": [
+    442,
+    410
+   ],
+   "draw": [
+    426.0,
+    394.0
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "amber",
+   "defaultFrame": 1
+  },
+  {
+   "name": "preset2",
+   "sheet": "sheets/leds_2x.png",
+   "row": 18,
+   "centre": [
+    471.5,
+    410
+   ],
+   "draw": [
+    455.5,
+    394.0
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "amber",
+   "defaultFrame": 0
+  },
+  {
+   "name": "preset3",
+   "sheet": "sheets/leds_2x.png",
+   "row": 19,
+   "centre": [
+    501,
+    410
+   ],
+   "draw": [
+    485.0,
+    394.0
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "amber",
+   "defaultFrame": 0
+  },
+  {
+   "name": "bypassLed",
+   "sheet": "sheets/leds_2x.png",
+   "row": 20,
+   "centre": [
+    94,
+    410
+   ],
+   "draw": [
+    78.0,
+    394.0
+   ],
+   "cell": [
+    32,
+    32
+   ],
+   "cellPx": [
+    64,
+    64
+   ],
+   "pointer": false,
+   "type": "led",
+   "frames": [
+    "off",
+    "on"
+   ],
+   "colour": "magenta",
+   "defaultFrame": 1
+  }
+ ]
+}
