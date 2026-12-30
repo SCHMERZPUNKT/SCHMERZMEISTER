@@ -10,7 +10,8 @@ juce::File defaultFolder() {
 }  // namespace
 
 MeisterProcessor::MeisterProcessor()
-    : AudioProcessor(BusesProperties().withInput("Input", juce::AudioChannelSet::stereo(), true).withOutput("Output", juce::AudioChannelSet::stereo(), true)) {
+    : AudioProcessor(BusesProperties().withInput("Input", juce::AudioChannelSet::stereo(), true).withOutput("Output", juce::AudioChannelSet::stereo(), true)
+                                .withInput("Sidechain", juce::AudioChannelSet::stereo(), false)) {   // off until the host connects it
     juce::PropertiesFile::Options o;
     o.applicationName = "SCHMERZMEISTER"; o.filenameSuffix = "settings"; o.osxLibrarySubFolder = "Application Support"; o.folderName = "SCHMERZPUNKT/SCHMERZMEISTER";
     settings_.setStorageParameters(o);
@@ -25,6 +26,12 @@ MeisterProcessor::MeisterProcessor()
         bank_[md][b] = new juce::AudioParameterFloat(juce::ParameterID{juce::String(bankId[md - 1]) + band[b], 1}, juce::String(bankName[md - 1]) + band[b] + " band", juce::NormalisableRange<float>(0.f, 1.f), 0.5f,
             juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) { return juce::String(juce::roundToInt(v * 100)) + " %"; }));
         addParameter(bank_[md][b]);
+    }
+    static const char* scId[3] = {"sc_low", "sc_mid", "sc_high"}, *scName[3] = {"Sidechain low band", "Sidechain mid band", "Sidechain high band"};
+    for (size_t i = 0; i < 3; ++i) {   // shown as the firmware keeps it: -100 % (ducks the most) to +100 % (boosts the most)
+        sc_[i] = new juce::AudioParameterFloat(juce::ParameterID{scId[i], 1}, scName[i], juce::NormalisableRange<float>(0.f, 1.f), 0.5f,
+            juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) { const int p = juce::roundToInt((v * 2.f - 1.f) * 100.f); return (p > 0 ? "+" : "") + juce::String(p) + " %"; }));
+        addParameter(sc_[i]);
     }
     bypass_ = new juce::AudioParameterBool(juce::ParameterID{"bypass", 1}, "Bypass", false);
     addParameter(bypass_);
@@ -84,6 +91,7 @@ void MeisterProcessor::prepareToPlay(double sampleRate, int samplesPerBlock) {
     const bool changed = sampleRate != rate_ || !engine_.running();
     rate_ = sampleRate; block_ = samplesPerBlock;
     engine_.prepare(sampleRate, samplesPerBlock);
+    scMono_.assign((size_t)std::max(samplesPerBlock, 8192), 0.f);                 // the sidechain mixed to one channel, allocated here and not in the audio callback
     setLatencySamples(sm::Engine::latencyFor(sampleRate));
     calls_ = 0; gapAverage_ = 1e9; looksOffline_ = false;
     if (changed) { if (starter_.joinable()) starter_.join(); engine_.stop(); startEngine(isNonRealtime()); }   // an offline render waits for the boot
@@ -102,10 +110,21 @@ void MeisterProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Midi
     if (!engine_.running() && (isNonRealtime() || looksOffline_)) for (int i = 0; i < 1500 && !engine_.running() && !failed_; ++i) juce::Thread::sleep(10);   // offline: the boot is waited for
     for (size_t k = 0; k < knobs_.size(); ++k) engine_.setKnob((int)k, knobs_[k]->get());
     for (int md = 0; md < 3; ++md) for (int b = 0; b < 3; ++b) engine_.setBank(md, b, bank_[md][b]->get());
+    for (int b = 0; b < 3; ++b) engine_.setSidechainAmount(b, sc_[(size_t)b]->get());
     if (engine_.running() && switchDirty_.exchange(false)) requestSwitches();
     if (buffer.getNumChannels() < 2) return;
     float* l = buffer.getWritePointer(0); float* r = buffer.getWritePointer(1);
-    engine_.process(l, r, l, r, buffer.getNumSamples());
+    // The sidechain input, if the host has connected one: to the firmware's expression / sidechain jack as one channel (a block longer than the reserve goes without).
+    const float* sidechain = nullptr;
+    if (auto* bus = getBus(true, 1); bus != nullptr && bus->isEnabled() && buffer.getNumSamples() <= (int)scMono_.size() && buffer.getNumChannels() >= getTotalNumInputChannels()) {
+        auto side = getBusBuffer(buffer, true, 1);
+        if (side.getNumChannels() > 0) {
+            const float* a = side.getReadPointer(0); const float* b = side.getNumChannels() > 1 ? side.getReadPointer(1) : a;
+            for (int i = 0; i < buffer.getNumSamples(); ++i) scMono_[(size_t)i] = 0.5f * (a[i] + b[i]);
+            sidechain = scMono_.data();
+        }
+    }
+    engine_.process(l, r, l, r, buffer.getNumSamples(), sidechain);
 }
 
 void MeisterProcessor::requestSwitches() {
@@ -133,6 +152,11 @@ void MeisterProcessor::timerCallback() {
         const float s = engine_.stored(md, b);
         if (haveSeen_ && std::fabs(s - seenStored_[md][b]) > 0.004f && std::fabs(s - bank_[md][b]->get()) > 0.004f) bank_[md][b]->setValueNotifyingHost(s);
         seenStored_[md][b] = s;
+    }
+    for (int b = 0; b < 3; ++b) {   // the same for the sidechain amounts (a preset recall changes them)
+        const float s = engine_.storedSidechainAmount(b);
+        if (haveSeen_ && std::fabs(s - seenAmount_[b]) > 0.004f && std::fabs(s - sc_[(size_t)b]->get()) > 0.012f) sc_[(size_t)b]->setValueNotifyingHost(s);
+        seenAmount_[b] = s;
     }
     haveSeen_ = true;
     const bool engaged = engine_.engaged();

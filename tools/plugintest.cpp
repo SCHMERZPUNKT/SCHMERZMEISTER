@@ -108,6 +108,32 @@ int main(int argc, char** argv) {
     fresh.reset();
     plugin.reset();
 
+    std::printf("3b. sidechain input bus\n");
+    {
+        auto withBus = load(fm, argv[1]); auto layout = withBus->getBusesLayout();
+        check(layout.inputBuses.size() >= 2, "the plugin offers a sidechain input bus (off by default)");
+        if (layout.inputBuses.size() >= 2) {
+            check(layout.inputBuses[1].isDisabled(), "the sidechain is off until the host connects it");
+            layout.inputBuses.getReference(1) = juce::AudioChannelSet::stereo();
+            check(withBus->setBusesLayout(layout), "a stereo sidechain input is accepted");
+            auto without = load(fm, argv[1]);
+            withBus->setNonRealtime(true); withBus->prepareToPlay(kRate, kBlock); without->setNonRealtime(true); without->setPlayConfigDetails(2, 2, kRate, kBlock); without->prepareToPlay(kRate, kBlock);
+            juce::AudioBuffer<float> four(4, kBlock), two(2, kBlock); juce::MidiBuffer m; std::vector<float> a, b; bool finite = true; uint64_t n = 0;
+            for (int i = 0; i < (int)(4.0 * kRate / kBlock); ++i) {
+                for (int k = 0; k < kBlock; ++k, ++n) {
+                    const float s = 0.25f * (float)std::sin(2 * M_PI * 1000.0 * (double)n / kRate), key = 0.5f * (float)std::sin(2 * M_PI * 200.0 * (double)n / kRate);
+                    four.setSample(0, k, s); four.setSample(1, k, s); four.setSample(2, k, key); four.setSample(3, k, -key); two.setSample(0, k, s); two.setSample(1, k, s);
+                }
+                withBus->processBlock(four, m); without->processBlock(two, m);
+                for (int k = 0; k < kBlock; ++k) { finite = finite && std::isfinite(four.getSample(0, k)); a.push_back(four.getSample(0, k)); b.push_back(two.getSample(0, k)); }
+            }
+            const double ra = rms(a, (size_t)(2.5 * kRate), a.size()), rb = rms(b, (size_t)(2.5 * kRate), b.size());
+            std::printf("  tone level with a loud sidechain connected %.4f, without the bus %.4f (the pedal is not in sidechain mode)\n", ra, rb);
+            check(finite && ra > 0.0005, "processing with the sidechain connected gives a finite, present signal");
+            check(std::fabs(ra - rb) < 0.02 * rb, "while the pedal is not in sidechain mode the sidechain changes nothing");
+        }
+    }
+
     std::printf("4. offline bounces\n");
     std::vector<float> take[3]; const int blocks[3] = {256, 4096, 512};
     for (int pass = 0; pass < 3; ++pass) {

@@ -66,7 +66,7 @@ constexpr int kLongPressMs = 800;     // the firmware calls a press over about 7
 constexpr int kComboTapMs = 150;
 // The firmware's working preset record (0x60 bytes, found in the disassembly: a preset is saved and recalled by copying it): per band, six words, of
 // which the first three are the knob positions (0..1, as floats) of comp, eq and m/side. Band 0 starts at +4.
-constexpr uint32_t kRecordBands = 0x10005484u;
+constexpr uint32_t kRecordBands = 0x10005484u, kRecordSidechainFlag = 0x100054dcu, kRecordAmount = 0x10005494u;   // per band (stride 0x18): the sidechain amount at +0x10 of the band's words (-1..+1), the expression amount at +0x14   // the flag word at +0x5c of the record: set by the VU + MODE command, which is sidechain mode (the manual)
 constexpr int kRecordWord[3] = {1, 0, 2};   // engine mode (eq, comp, m/side) -> word in the band
 constexpr int kBootMs = 2600, kSettleMs = 400;
 constexpr uint16_t kRestAdc = 1900;       // where the knobs are when the firmware starts: it only acts on a knob that moves
@@ -86,13 +86,17 @@ struct Engine::Machine {
     int holdMs[kButtons] = {};
     int autoHold[kButtons] = {}, syncCool[4] = {}, syncTries[4] = {};
     uint64_t halves = 0;
+    Resampler upSc;                                        // the sidechain input to 96 kHz (mono, fed to both channels of the resampler)
+    std::vector<float> scL, scR, scFifo;                   // scratch for the resampler's output, and the 96 kHz sidechain FIFO
+    int scCount = 0; bool scLive = false;                  // samples in the FIFO; whether this block's sidechain is being fed
+    int am = 0, amMs = 0, amBand = 0, amFrom = 0;          // setting a sidechain amount: 0 idle, 1 VU held waiting for the long press, 2 moving a band's knob, 3 let go and wait
     int downMs[kButtons] = {}, combo = 0, comboLeft = 0;   // ms each switch has been down; the VU + MODE sequence: 0 idle, 1 waiting for VU's long press, 2 MODE tapped
     int mode = 0, cand = 0, candCount = 0, ramp = 0;       // the pedal's mode (0 eq, 1 comp, 2 m/side), a mode lamp seen for candCount ms, ms left in the move to the new bank
     int known[3][3] = {};                                  // ADC value last driven for each bank: what the firmware has stored for it
     int rampFrom[3] = {};
 };
 
-Engine::Engine() { for (auto& l : lamp_) l.store(0.f); for (auto& k : knob_) k.store(0.5f); for (auto& b : bank_) for (auto& v : b) v.store(0.5f); for (auto& b : stored_) for (auto& v : b) v.store(0.5f); for (auto& b : btn_) b.store(false); for (auto& m : wantMuted_) m.store(-1); }
+Engine::Engine() { for (auto& l : lamp_) l.store(0.f); for (auto& k : knob_) k.store(0.5f); for (auto& b : bank_) for (auto& v : b) v.store(0.5f); for (auto& b : stored_) for (auto& v : b) v.store(0.5f); for (auto& v : want_) v.store(0.5f); for (auto& v : amountStored_) v.store(0.5f); for (auto& b : btn_) b.store(false); for (auto& m : wantMuted_) m.store(-1); }
 Engine::~Engine() { stop(); }
 
 int Engine::latencyFor(double hostRate) {
@@ -147,6 +151,21 @@ void Engine::applyControls(Machine& m) {
         m.autoHold[kVu] = 2;
         if (--m.comboLeft <= 0) m.combo = 0;
     }
+    {   // the sidechain amounts: only in sidechain mode, and not while the VU + MODE command runs
+        auto pending = [&](int b) { return std::fabs(want_[b].load() - amountStored_[b].load()) > 0.012f; };
+        const bool wanted = pending(0) || pending(1) || pending(2);
+        if (m.am == 0 && wanted && sidechainMode_.load() && m.combo == 0 && engaged) { m.am = 1; m.amMs = 0; }
+        if (m.am >= 1 && m.am <= 2) m.autoHold[kVu] = 2;
+        if (m.am == 1 && m.downMs[kVu] >= kLongPressMs) {
+            m.am = 2; m.amMs = 0; m.amBand = pending(0) ? 0 : pending(1) ? 1 : pending(2) ? 2 : -1;
+            if (m.amBand >= 0) m.amFrom = m.known[m.mode][m.amBand]; else m.am = 3;
+        } else if (m.am == 2) {
+            if (++m.amMs >= 260) {                                                    // 100 ms of moving, the rest to let the firmware take it
+                int next = -1; for (int b = 0; b < 3; b++) if (b != m.amBand && pending(b)) { next = b; break; }
+                if (next >= 0) { m.amBand = next; m.amFrom = m.known[m.mode][next]; m.amMs = 0; } else { m.am = 3; m.amMs = 0; }
+            }
+        } else if (m.am == 3 && ++m.amMs >= 500) m.am = 0;                            // VU is up; the knob went back to its own value after 300 ms
+    }
     for (int b = 0; b < kButtons; b++) {
         if (btn_[b].load()) m.holdMs[b] = 80;                  // a click is shorter than the firmware's switch scan
         const bool down = m.holdMs[b] > 0 || m.autoHold[b] > 0;
@@ -166,6 +185,11 @@ void Engine::applyControls(Machine& m) {
             if (md != m.mode) m.known[md][b] = adcFor(0, f);
         }
     }
+    if ((m.halves & 7) == 0) { std::vector<uint8_t> raw; uint32_t f; if (m.mcu.readMem(kRecordSidechainFlag, 4, raw)) { std::memcpy(&f, raw.data(), 4); sidechainMode_.store(f == 1, std::memory_order_relaxed); } }
+    if ((m.halves & 7) == 0) for (int b = 0; b < 3; b++) {
+        std::vector<uint8_t> raw; float f;
+        if (m.mcu.readMem(kRecordAmount + 0x18u * (uint32_t)b, 4, raw)) { std::memcpy(&f, raw.data(), 4); if (f >= -1.f && f <= 1.f) amountStored_[b].store((f + 1.f) * 0.5f, std::memory_order_relaxed); }
+    }
     // Mode from the lamps (the firmware lights one): a change that holds for 25 ms is a mode switch.
     int lit = -1; float best = 0.03f; for (int i = 0; i < 3; i++) { const float v = lamp_[kLampMode + i].load(std::memory_order_relaxed); if (v > best) { best = v; lit = 2 - i; } }
     if (lit >= 0 && lit != m.mode) {
@@ -176,7 +200,18 @@ void Engine::applyControls(Machine& m) {
     for (int b = 0; b < 3; b++) {
         const int target = adcFor(kBandKnob[b], bank_[m.mode][b].load());
         const int v = m.ramp > 0 ? target + (int)std::lround((m.rampFrom[b] - target) * (double)m.ramp / kBankRampMs) : target;
-        m.known[m.mode][b] = v; m.mcu.setAdc(kBandKnob[b], (uint16_t)v);
+        m.known[m.mode][b] = v;
+        int drive = v;
+        // The knob goes to the amount with VU held, and stays there until the firmware has surely seen VU let go (it still counts it as held for a moment, and would take the
+        // knob going back as another amount).
+        // The firmware only takes a knob that moves, so the knob always arrives from the far side of the target (a target equal to where the knob rests still has to be reached by a move).
+        if ((m.am == 2 || (m.am == 3 && m.amMs < 300)) && b == m.amBand) {
+            const int target = adcFor(kBandKnob[b], want_[b].load()), far = target < 2048 ? std::min(4095, target + 900) : std::max(0, target - 900);
+            if (m.am == 3 || m.amMs >= 160) drive = target;
+            else if (m.amMs < 80) drive = m.amFrom + (int)std::lround((far - m.amFrom) * (m.amMs / 80.0));
+            else drive = far + (int)std::lround((target - far) * ((m.amMs - 80) / 80.0));
+        }
+        m.mcu.setAdc(kBandKnob[b], (uint16_t)drive);
     }
     if (m.ramp > 0) m.ramp--;
 }
@@ -196,9 +231,10 @@ bool Engine::start(const std::vector<uint8_t>& image, const std::vector<uint8_t>
     if (userFlash.size() == 3 * 0x4000u) for (int s = 1; s <= 3; s++) m->mcu.flashSetSector(s, &userFlash[(size_t)(s - 1) * 0x4000]);
     m->mcu.flashClearDirty();
     const double hostRate = hostRate_; m->pass = std::fabs(hostRate - kRate) < 0.5;
-    if (!m->pass) { m->up.init(hostRate, kRate); m->down.init(kRate, hostRate); }
+    if (!m->pass) { m->up.init(hostRate, kRate); m->down.init(kRate, hostRate); m->upSc.init(hostRate, kRate); }
     const int cap = 96 * 8 + upMax_ + 512;
     for (auto* v : {&m->inL, &m->inR, &m->outL, &m->outR}) v->assign((size_t)cap, 0.f);
+    m->scL.assign((size_t)upMax_, 0.f); m->scR = m->scL; m->scFifo.assign((size_t)cap, 0.f);
     m->upL.assign((size_t)upMax_, 0.f); m->upR = m->upL; m->dnL.assign((size_t)chunk_, 0.f); m->dnR = m->dnL;
     // Output FIFO starts with silence so the host-rate side never starves between 96-frame blocks.
     const int downHalf = m->pass ? 0 : m->down.delayIn();
@@ -210,6 +246,7 @@ bool Engine::start(const std::vector<uint8_t>& image, const std::vector<uint8_t>
     // Boot: noise on both inputs while the JIT sees the audio path, knobs at rest. Then the first knob move (targets), then settle.
     uint32_t seed = 1; auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 8388608.0f - 1.0f; };
     m->mcu.audioIn = [&](float* l, float* r, int k) { for (int i = 0; i < k; i++) { l[i] = 0.05f * rnd(); r[i] = 0.05f * rnd(); } };
+    m->mcu.setAdc(8, 0);                                   // the sidechain input at rest: silence (a unipolar signal, see the feed below)
     m->mcu.reset();
     for (int ms = 0; ms < kBootMs; ms++) { for (int k = 0; k < kKnobs; k++) m->mcu.setAdc(k, kRestAdc); m->mcu.run(Mcu::kTicksPerHalf); lampStep(*m); }
     // From here the machine pulls its input from the FIFO and pushes its output to the other.
@@ -219,6 +256,16 @@ bool Engine::start(const std::vector<uint8_t>& image, const std::vector<uint8_t>
         std::memcpy(l, mp->inL.data(), (size_t)have * 4); std::memcpy(r, mp->inR.data(), (size_t)have * 4);
         for (int i = have; i < k; i++) l[i] = r[i] = 0.f;
         mp->inCount -= have; std::memmove(mp->inL.data(), mp->inL.data() + have, (size_t)mp->inCount * 4); std::memmove(mp->inR.data(), mp->inR.data() + have, (size_t)mp->inCount * 4);
+    };
+    m->mcu.adc2In = [this, mp](uint16_t* out, int k) -> bool {   // the sidechain feed; what is fed is always used up, but only heard while the firmware is in sidechain mode
+        if (!mp->scLive) return false;
+        const int used = std::min(mp->scCount, k);
+        const bool heard = sidechainMode_.load(std::memory_order_relaxed);
+        // The firmware scales the raw sample by 1/4096 and follows its absolute value (no bias removed), so the input is a unipolar signal with silence at 0 counts:
+        // the sidechain is fed as |x|, full scale 4095 (the level the jack's front end gives is not known; 0 dBFS is taken as full scale).
+        if (heard) { for (int i = 0; i < used; i++) out[i] = (uint16_t)std::min(4095, (int)std::lround(std::fabs(mp->scFifo[(size_t)i]) * 4095.f)); for (int i = used; i < k; i++) out[i] = 0; }
+        if (used > 0) { mp->scCount -= used; std::memmove(mp->scFifo.data(), mp->scFifo.data() + used, (size_t)mp->scCount * 4); }
+        return heard;
     };
     m->mcu.audioOut = [mp](const float* l, const float* r, int k) {
         if (mp->outCount + k > (int)mp->outL.size()) return;   // host stalled: drop rather than grow
@@ -278,14 +325,14 @@ void Engine::lampStep(Machine& m) {
     }
 }
 
-void Engine::process(const float* inL, const float* inR, float* outL, float* outR, int n) {
+void Engine::process(const float* inL, const float* inR, float* outL, float* outR, int n, const float* sidechain) {
     for (int done = 0; done < n; done += chunk_) {
         const int k = std::min(chunk_, n - done);
-        processChunk(inL + done, inR + done, outL + done, outR + done, k);
+        processChunk(inL + done, inR + done, outL + done, outR + done, k, sidechain != nullptr ? sidechain + done : nullptr);
     }
 }
 
-void Engine::processChunk(const float* inL, const float* inR, float* outL, float* outR, int n) {
+void Engine::processChunk(const float* inL, const float* inR, float* outL, float* outR, int n, const float* sidechain) {
     // The host's input delayed by the latency: it is what the output is while the firmware is starting, and the relay-bypass path after.
     const int len = (int)dryL_.size();
     for (int i = 0; i < n; i++) {
@@ -305,6 +352,14 @@ void Engine::processChunk(const float* inL, const float* inR, float* outL, float
     else got = m.up.process(inL, inR, n, ul, ur, (int)m.upL.size());
     got = std::min(got, (int)m.inL.size() - m.inCount);
     std::memcpy(m.inL.data() + m.inCount, ul, (size_t)got * 4); std::memcpy(m.inR.data() + m.inCount, ur, (size_t)got * 4); m.inCount += got;
+    m.scLive = sidechain != nullptr;                                            // the sidechain, resampled alongside the main input
+    if (sidechain != nullptr) {
+        int sgot;
+        if (m.pass) { std::memcpy(m.scL.data(), sidechain, (size_t)n * 4); sgot = n; }
+        else sgot = m.upSc.process(sidechain, sidechain, n, m.scL.data(), m.scR.data(), (int)m.scL.size());
+        sgot = std::min(sgot, (int)m.scFifo.size() - m.scCount);
+        std::memcpy(m.scFifo.data() + m.scCount, m.scL.data(), (size_t)sgot * 4); m.scCount += sgot;
+    }
     run(m, m.inCount / 96);
     // Back to the host rate.
     float* dl = m.dnL.data(); float* dr = m.dnR.data(); int produced;

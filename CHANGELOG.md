@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Sidechain amounts: parameters Sidechain low / mid / high band (0.5 = none, below ducks the band when the key is loud, above boosts), applied by the engine in firmware time while the
+  pedal is in sidechain mode; Option-drag on a band knob sets them from the panel. The sidechain feed is |x| with silence at 0, which is what the firmware's envelope follower expects.
+- Sidechain input bus (off until the host connects it; mono or stereo, mixed to one channel). It reaches the firmware's expression / sidechain input at 96 kHz, but only while
+  the pedal is in sidechain mode (VU + MODE), as on the pedal.
 - VU button shows its three states (off, half lit, lit). Press VU, drag onto MODE and release there: the firmware's VU + MODE command (sidechain flag); the engine times it.
 - New editor from the design: sprite sheets and printed panel drawn from the manifest (Resources/ui, embedded), one component for all sprites, circular input
   areas, knob pointers drawn in code, LED glow, keyboard control and accessibility (names, values, checked state, focus ring). Size 75 % to 200 %, kept in the state.

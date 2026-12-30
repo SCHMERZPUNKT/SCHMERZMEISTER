@@ -45,25 +45,26 @@ int main(int argc, char** argv) {
             juce::Thread::sleep(8);
         }
     };
-    auto ev = [&](juce::Component* c, juce::Point<float> p, bool drag) { return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys(), 1.0f, 0.f, 0.f, 0.f, 0.f, c, c, juce::Time::getCurrentTime(), p, juce::Time::getCurrentTime(), 1, drag); };
+    bool altDown = false; juce::Point<float> downPos;   // where the mouse went down, for the drag distance of the later events
+    auto ev = [&](juce::Component* c, juce::Point<float> p, bool drag) { return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), p, altDown ? juce::ModifierKeys(juce::ModifierKeys::altModifier) : juce::ModifierKeys(), 1.0f, 0.f, 0.f, 0.f, 0.f, c, c, juce::Time::getCurrentTime(), drag ? downPos : p, juce::Time::getCurrentTime(), 1, drag); };
     pump(seconds);
     for (int i = 4; i < argc; ++i) {
         const std::string a = argv[i]; int v = 0; char id[32], name[32];
         if (std::sscanf(a.c_str(), "press:%31[^:]:%d", name, &v) == 2) {
             auto* c = panel.control(name); if (!c) { std::printf("no control %s\n", name); continue; }
             const juce::Point<float> mid((float)c->getWidth() / 2, (float)c->getHeight() / 2);
-            c->mouseDown(ev(c, mid, false)); pump(v / 1000.0); c->mouseUp(ev(c, mid, true)); pump(1.2);
+            downPos = mid; c->mouseDown(ev(c, mid, false)); pump(v / 1000.0); c->mouseUp(ev(c, mid, true)); pump(1.2);
             const auto q = processor.engine().leds();
             std::printf("pressed %s for %d ms -> mode lamps (m/side,comp,eq) %.2f %.2f %.2f, preset %.2f %.2f %.2f\n", name, v, q.mode[0], q.mode[1], q.mode[2], q.preset[0], q.preset[1], q.preset[2]);
         } else if (std::sscanf(a.c_str(), "drag:%31[^:]:%d", name, &v) == 2) {
             auto* c = panel.control(name); if (!c) { std::printf("no control %s\n", name); continue; }
             const juce::Point<float> mid((float)c->getWidth() / 2, (float)c->getHeight() / 2);
-            c->mouseDown(ev(c, mid, false)); for (int s = 1; s <= 10; ++s) { c->mouseDrag(ev(c, {mid.x, mid.y + (float)(v * s / 10)}, true)); pump(0.05); } c->mouseUp(ev(c, {mid.x, mid.y + (float)v}, true)); pump(0.8);
+            downPos = mid; c->mouseDown(ev(c, mid, false)); for (int s = 1; s <= 10; ++s) { c->mouseDrag(ev(c, {mid.x, mid.y + (float)(v * s / 10)}, true)); pump(0.05); } c->mouseUp(ev(c, {mid.x, mid.y + (float)v}, true)); pump(0.8);
             std::printf("dragged %s by %d\n", name, v);
         } else if (std::sscanf(a.c_str(), "vucombo:%d", &v) == 1) {   // mouse down on VU, held, dragged over MODE and released there
             auto* vu = panel.control("vuButton"); auto* mode = panel.control("mode"); if (!vu || !mode) continue;
             const juce::Point<float> from((float)vu->getWidth() / 2, (float)vu->getHeight() / 2), over = vu->getLocalPoint(mode, juce::Point<float>((float)mode->getWidth() / 2, (float)mode->getHeight() / 2));
-            vu->mouseDown(ev(vu, from, false)); pump(v / 1000.0);
+            downPos = from; vu->mouseDown(ev(vu, from, false)); pump(v / 1000.0);
             for (int s = 1; s <= 8; ++s) { vu->mouseDrag(ev(vu, from + (over - from) * (s / 8.f), true)); pump(0.03); }
             vu->mouseUp(ev(vu, over, true)); pump(2.5);
             const auto q = processor.engine().leds(); std::printf("VU held %d ms, dragged to MODE, released -> vu lamp %.2f, mode lamps (m/side,comp,eq) %.2f %.2f %.2f\n", v, q.vu, q.mode[0], q.mode[1], q.mode[2]);
@@ -80,6 +81,11 @@ int main(int argc, char** argv) {
             c->mouseWheelMove(ev(c, mid, false), w); pump(0.5); std::printf("wheel %s %d\n", name, v);
         } else if (std::sscanf(a.c_str(), "size:%d", &v) == 1) {
             editor->setSize(v, juce::roundToInt(v * 590.0 / 560.0)); pump(0.3); std::printf("editor resized to %d x %d\n", editor->getWidth(), editor->getHeight());
+        } else if (std::sscanf(a.c_str(), "adrag:%31[^:]:%d", name, &v) == 2) {   // a drag with Option held: the band's sidechain amount
+            auto* c = panel.control(name); if (!c) { std::printf("no control %s\n", name); continue; }
+            const juce::Point<float> mid((float)c->getWidth() / 2, (float)c->getHeight() / 2);
+            altDown = true; downPos = mid; c->mouseDown(ev(c, mid, false)); for (int s = 1; s <= 10; ++s) { c->mouseDrag(ev(c, {mid.x, mid.y + (float)(v * s / 10)}, true)); pump(0.05); } c->mouseUp(ev(c, {mid.x, mid.y + (float)v}, true)); altDown = false; pump(0.8);
+            std::printf("option-dragged %s by %d\n", name, v);
         } else if (std::sscanf(a.c_str(), "key:%31[^:]:%31s", name, id) == 2) {
             auto* c = panel.control(name); if (!c) { std::printf("no control %s\n", name); continue; }
             const juce::String k(id); const int code = k == "space" ? juce::KeyPress::spaceKey : k == "up" ? juce::KeyPress::upKey : k == "down" ? juce::KeyPress::downKey : juce::KeyPress::returnKey;
@@ -101,6 +107,7 @@ int main(int argc, char** argv) {
                         h->getCurrentState().isCheckable() ? (h->getCurrentState().isChecked() ? ", checked" : ", unchecked") : "", (int)c->getWantsKeyboardFocus());
         }
     }
+    for (const char* id : {"sc_low", "sc_mid", "sc_high", "low", "mid", "high"}) for (auto* q : processor.getParameters()) if (auto* w = dynamic_cast<juce::AudioProcessorParameterWithID*>(q)) if (w->paramID == id) std::printf("param %s = %.3f (%s)\n", id, q->getValue(), q->getText(q->getValue(), 20).toRawUTF8());
     {   // what the host saw
         int begun = 0, ended = 0, changes = 0; for (auto& [i, n] : watch.begun) begun += n; for (auto& [i, n] : watch.ended) ended += n; for (auto& [i, n] : watch.changed) changes += n;
         std::printf("host saw: %d gestures begun, %d ended, %d value changes\n", begun, ended, changes);

@@ -33,6 +33,8 @@ public:
     void setAdc(int ch, uint16_t v) { if (ch >= 0 && ch < 16) adc_[ch] = v; }   // host-side knob / expression value (12 bit)
     // Audio: the I2S2 full-duplex DMA pair. in() must provide n stereo frames, out() receives n frames the DAC would have played.
     std::function<void(float* l, float* r, int n)> audioIn;
+    // The 96 kHz ADC2 stream (the expression / sidechain input jack, 12 bit, silence at 2048): called for n samples every half millisecond. Unset or false: the constant from setAdc(8).
+    std::function<bool(uint16_t* out, int n)> adc2In;   // return false to leave the constant
     std::function<void(const float* l, const float* r, int n)> audioOut;
     uint64_t idleTicks() const { return idleTotal_; }
     uint64_t halfBuffers() const { return halves_; }

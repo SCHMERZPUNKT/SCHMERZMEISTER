@@ -49,19 +49,22 @@ struct PanelView::Knob : juce::Component {
         setBounds(juce::Rectangle<float>(c.centre.x - c.hitRadius - kMargin, c.centre.y - c.hitRadius - kMargin, (c.hitRadius + kMargin) * 2, (c.hitRadius + kMargin) * 2).toNearestInt());
         setWantsKeyboardFocus(true); setMouseCursor(juce::MouseCursor::UpDownResizeCursor); setTitle(binding.title);
     }
-    juce::AudioParameterFloat* param() const { return owner.processor_.knob(binding.knob); }
+    int band() const { return binding.knob == sm::kLow ? 0 : binding.knob == sm::kMid ? 1 : binding.knob == sm::kHigh ? 2 : -1; }
+    // Option held (at the start of a drag, or with the key) is the pedal's "VU held while turning the band knob": the knob then sets the band's sidechain amount.
+    juce::AudioParameterFloat* param() const { return amount && band() >= 0 ? owner.processor_.sidechainAmount(band()) : owner.processor_.knob(binding.knob); }
     juce::Point<float> middle() const { return control.centre - getPosition().toFloat(); }
     bool hitTest(int x, int y) override { return juce::Point<float>((float)x, (float)y).getDistanceFrom(middle()) <= control.hitRadius; }
 
     void set(float v) { auto* p = param(); p->setValueNotifyingHost(juce::jlimit(0.f, 1.f, v)); }
     void nudge(float d) { auto* p = param(); p->beginChangeGesture(); set(p->get() + d); p->endChangeGesture(); }
 
-    void mouseDown(const juce::MouseEvent&) override { auto* p = param(); p->beginChangeGesture(); start = p->get(); }
+    void mouseDown(const juce::MouseEvent& e) override { amount = e.mods.isAltDown() && band() >= 0; auto* p = param(); p->beginChangeGesture(); start = p->get(); owner.refresh(); }
     void mouseDrag(const juce::MouseEvent& e) override { set(start - (float)e.getDistanceFromDragStartY() * (e.mods.isShiftDown() ? 0.001f : 0.005f)); }   // up is more
-    void mouseUp(const juce::MouseEvent&) override { param()->endChangeGesture(); }
-    void mouseDoubleClick(const juce::MouseEvent&) override { auto* p = param(); p->beginChangeGesture(); p->setValueNotifyingHost(static_cast<juce::AudioProcessorParameter*>(p)->getDefaultValue()); p->endChangeGesture(); }
-    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override { nudge(w.deltaY * (e.mods.isShiftDown() ? 0.02f : 0.1f)); }
+    void mouseUp(const juce::MouseEvent&) override { param()->endChangeGesture(); amount = false; owner.refresh(); }
+    void mouseDoubleClick(const juce::MouseEvent& e) override { amount = e.mods.isAltDown() && band() >= 0; auto* p = param(); p->beginChangeGesture(); p->setValueNotifyingHost(static_cast<juce::AudioProcessorParameter*>(p)->getDefaultValue()); p->endChangeGesture(); amount = false; owner.refresh(); }
+    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override { amount = e.mods.isAltDown() && band() >= 0; nudge(w.deltaY * (e.mods.isShiftDown() ? 0.02f : 0.1f)); }
     bool keyPressed(const juce::KeyPress& k) override {
+        amount = k.getModifiers().isAltDown() && band() >= 0;
         const float fine = k.getModifiers().isShiftDown() ? 0.1f : 1.f;
         if (k.getKeyCode() == juce::KeyPress::upKey || k.getKeyCode() == juce::KeyPress::rightKey) { nudge(0.01f * fine); return true; }
         if (k.getKeyCode() == juce::KeyPress::downKey || k.getKeyCode() == juce::KeyPress::leftKey) { nudge(-0.01f * fine); return true; }
@@ -90,7 +93,7 @@ struct PanelView::Knob : juce::Component {
     }
 
     PanelView& owner; const ui::Control& control; KnobBinding binding;
-    float start = 0; bool ring = false;
+    float start = 0; bool ring = false, amount = false;   // amount: this gesture sets the band's sidechain amount
 };
 
 // ---- buttons and footswitches ---------------------------------------------------------------------------------------------------------
@@ -206,7 +209,8 @@ void PanelView::buildModel(ui::Model& m) {
         float& v = m.value[i];
         if (c.type == ui::Type::knob) {
             const auto* b = knobFor(c.name);
-            const float position = b != nullptr ? processor_.knob(b->knob)->get() : 0.5f;
+            const auto* kn = inputOf_[i] >= 0 ? static_cast<const Knob*>(inputs_[(size_t)inputOf_[i]].get()) : nullptr;
+            const float position = b == nullptr ? 0.5f : kn != nullptr && kn->amount && kn->band() >= 0 ? processor_.sidechainAmount(kn->band())->get() : processor_.knob(b->knob)->get();   // the pointer shows the amount while it is being set
             v = c.angleMin + (c.angleMax - c.angleMin) * position;
         } else if (c.type == ui::Type::led) {
             bool on = false;

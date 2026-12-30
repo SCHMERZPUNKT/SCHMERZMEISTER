@@ -239,7 +239,7 @@ void Mcu::periphWrite(uint32_t a, uint32_t v) {
     if (a >= 0x40020000 && a < 0x40021400 && ((a & 0x3FF) == 0x18 || (a & 0x3FF) == 0x14)) {   // GPIO BSRR / ODR
         int p = (a - 0x40020000) >> 10; uint16_t o = odr_[p];
         if ((a & 0x3FF) == 0x18) o = (uint16_t)((o & ~(v >> 16)) | (v & 0xFFFF)); else o = (uint16_t)v;
-        gpioChanged(p, o); regs_[a & ~0x3FFu | 0x14] = o; return;
+        gpioChanged(p, o); regs_[(a & ~0x3FFu) | 0x14] = o; return;
     }
     if (a >= 0x40005400 && a < 0x40005C00 + 0x400 && (a & 0x3FF) < 0x30) { i2cWrite(((a - 0x40005400) >> 10), a & 0x3FF, v); regs_[a] = (a & 0x3FF) == 0 ? v & ~0x300u : v; return; }  // START/STOP self-clear
     switch (a) {
@@ -471,7 +471,10 @@ void Mcu::adc2Boundary() {
     const uint32_t cr = cfg(0x40026440), base = cfg(0x4002644C), n = cfg(0x40026444) & 0xFFFF ? cfg(0x40026444) & 0xFFFF : 96;
     bool second = adc2Count_ & 1;
     uint32_t off = second ? n / 2 : 0;
-    for (uint32_t i = 0; i < n / 2; i++) wr(base + 2 * (off + i), 2, adc_[8]);   // channel 8: placeholder constant
+    const uint32_t half = n / 2;
+    uint16_t s[256]; const bool fed = adc2In && half <= 256 && adc2In(s, (int)half);
+    if (fed) { for (uint32_t i = 0; i < half; i++) wr(base + 2 * (off + i), 2, s[i]); }
+    else for (uint32_t i = 0; i < half; i++) wr(base + 2 * (off + i), 2, adc_[8]);   // channel 8: a constant
     if (!second) { dma2Lisr_ |= 1u << 20; if (cr & 8) pending_.set(16 + 58); }
     else         { dma2Lisr_ |= 1u << 21; if (cr & 16) pending_.set(16 + 58); }
     adc2Count_++;

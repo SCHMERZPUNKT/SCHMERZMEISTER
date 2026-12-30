@@ -17,6 +17,8 @@ target_link_libraries(sm_core PUBLIC dynarmic merry::mcl)
 target_compile_options(sm_core PRIVATE -Wall -Wextra)
 add_executable(mbanktest tools/mbanktest.cpp)
 target_link_libraries(mbanktest PRIVATE sm_core)
+add_executable(mside tools/mside.cpp)
+target_link_libraries(mside PRIVATE sm_core)
 add_executable(mpreset tools/mpreset.cpp)
 target_link_libraries(mpreset PRIVATE sm_core)
 add_executable(enginetest tools/enginetest.cpp)
@@ -63,6 +65,13 @@ if (EXISTS ${CMAKE_SOURCE_DIR}/external/JUCE/CMakeLists.txt)
     target_include_directories(uisnapshot PRIVATE plugin)
     target_compile_definitions(uisnapshot PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JucePlugin_Name="SCHMERZMEISTER" SM_VERSION="${PROJECT_VERSION}" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
     target_link_libraries(uisnapshot PRIVATE sm_core SchmUiData juce::juce_audio_processors juce::juce_audio_utils juce::juce_gui_basics juce::juce_recommended_config_flags)
+
+    # The sidechain through the plugin's processor (tools/sctest.cpp).
+    juce_add_console_app(sctest PRODUCT_NAME "sctest")
+    target_sources(sctest PRIVATE tools/sctest.cpp ${SM_EDITOR_SOURCES})
+    target_include_directories(sctest PRIVATE plugin)
+    target_compile_definitions(sctest PRIVATE JucePlugin_Name="SCHMERZMEISTER" SM_VERSION="${PROJECT_VERSION}" JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(sctest PRIVATE sm_core SchmUiData juce::juce_audio_processors juce::juce_audio_utils juce::juce_gui_basics juce::juce_recommended_config_flags)
 
     # Renders the panel from the manifest's sample state (and a stress state) and compares it with the design's reference picture (tools/uirender.cpp).
     juce_add_console_app(uirender PRODUCT_NAME "uirender")

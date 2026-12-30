@@ -82,21 +82,31 @@ public:
     double cpuLoad() const { return load_.load(); }                  // wall time / audio time, smoothed
     int latencySamples() const { return latency_; }                  // at the host rate
 
-    // Audio thread. in/out are stereo at the host rate; in-place use is fine.
-    void process(const float* inL, const float* inR, float* outL, float* outR, int n);
+    // Audio thread. in/out are stereo at the host rate; in-place use is fine. sidechain: the host's sidechain input as one channel (nullptr: none); it reaches the
+    // firmware's expression / sidechain input jack, and only while the firmware is in sidechain mode (otherwise that input holds its constant, as a pedal at rest).
+    void process(const float* inL, const float* inR, float* outL, float* outR, int n, const float* sidechain = nullptr);
+    // The sidechain amount of each band (low, mid, high): the pedal's "VU held while turning the band knob". The firmware keeps it as -1..+1 (CCW to CW); here it is the knob
+    // position 0..1, so 0.5 is none, below it ducks the band when the key is loud (down to about -20 dB) and above it boosts (up to +8 dB). The engine holds VU for the firmware's
+    // long press (so VU does not step), moves that band's knob, lets go, and puts the knob back, in the firmware's own time. Only while the pedal is in sidechain mode (otherwise the
+    // same gesture would set the expression pedal amount); until then it stays pending.
+    void setSidechainAmount(int band, float v01) { want_[band].store(v01); }
+    float storedSidechainAmount(int band) const { return amountStored_[band].load(std::memory_order_relaxed); }   // what the firmware has now (a preset recall changes it)
+    bool sidechainMode() const { return sidechainMode_.load(std::memory_order_relaxed); }   // the VU + MODE command has switched the pedal to sidechain mode
 
 private:
     struct Machine;
     void applyControls(Machine& m);
     void run(Machine& m, int halves);
     void lampStep(Machine& m);
-    void processChunk(const float* inL, const float* inR, float* outL, float* outR, int n);
+    void processChunk(const float* inL, const float* inR, float* outL, float* outR, int n, const float* sidechain);
     std::unique_ptr<Machine> machine_;
     std::mutex swap_;
     std::atomic<bool> running_{false};
     std::atomic<float> knob_[kKnobs];
     std::atomic<float> bank_[3][3];
     std::atomic<int> mode_{0};
+    std::atomic<bool> sidechainMode_{false};
+    std::atomic<float> want_[3], amountStored_[3];
     std::atomic<float> stored_[3][3];
     std::atomic<bool> btn_[kButtons];
     std::atomic<int> wantEngaged_{-1}, wantMuted_[3], wantCombo_{0};
