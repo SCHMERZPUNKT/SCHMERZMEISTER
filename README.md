@@ -1,5 +1,9 @@
 # SCHMERZMEISTER
 
+![The plugin editor](docs/ui.png)
+
+*The editor, with the firmware running and a tone at the input.*
+
 A personal, educational project: a software model of a stereo multiband processor pedal, built by running the
 manufacturer's published firmware under emulation. Not for sale, distribution or commercial use. The repository is private.
 
