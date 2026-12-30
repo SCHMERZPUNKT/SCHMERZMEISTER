@@ -75,6 +75,8 @@ public:
     // One-shot requests: the engine taps the switch until the pedal agrees (three tries), then forgets the request.
     void wantEngaged(int v) { wantEngaged_.store(v); }               // 0 bypassed, 1 engaged
     void wantMuted(int band, int v) { wantMuted_[band].store(v); }   // 0 passing, 1 muted
+    bool pressed(int button) const { return down_[button].load(std::memory_order_relaxed); }   // the firmware's switch input is held down right now
+    bool compOn(int band) const { return compBits_.load(std::memory_order_relaxed) >> band & 1; }   // the band's compressor is enabled (lamp fully lit)
     bool muted(int band) const { return mutedBits_.load(std::memory_order_relaxed) >> band & 1; }   // as last seen while engaged: bypassed, every lamp but the preset's is dimmed
     static int latencyFor(double hostRate);                           // what latencySamples() will be, before the engine is up
     Leds leds() const;
@@ -108,11 +110,11 @@ private:
     std::atomic<bool> sidechainMode_{false};
     std::atomic<float> want_[3], amountStored_[3];
     std::atomic<float> stored_[3][3];
-    std::atomic<bool> btn_[kButtons];
+    std::atomic<bool> btn_[kButtons], down_[kButtons];   // btn_: what the user asks for; down_: what the firmware's pin shows (includes the engine's own presses)
     std::atomic<int> wantEngaged_{-1}, wantMuted_[3], wantCombo_{0};
     enum { kLampMeterL = 0, kLampMeterR = 7, kLampPreset = 14, kLampMode = 17, kLampMute = 20, kLampEngaged = 23, kLampVu = 24, kLamps = 25 };
     std::atomic<float> lamp_[kLamps];
-    std::atomic<int> mutedBits_{0};
+    std::atomic<int> mutedBits_{0}, compBits_{7};   // compressors are on in the default preset
     std::atomic<double> load_{0};
     double hostRate_ = 96000;
     int latency_ = 0, chunk_ = 2048, upMax_ = 0;

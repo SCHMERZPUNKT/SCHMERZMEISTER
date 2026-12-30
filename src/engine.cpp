@@ -96,7 +96,7 @@ struct Engine::Machine {
     int rampFrom[3] = {};
 };
 
-Engine::Engine() { for (auto& l : lamp_) l.store(0.f); for (auto& k : knob_) k.store(0.5f); for (auto& b : bank_) for (auto& v : b) v.store(0.5f); for (auto& b : stored_) for (auto& v : b) v.store(0.5f); for (auto& v : want_) v.store(0.5f); for (auto& v : amountStored_) v.store(0.5f); for (auto& b : btn_) b.store(false); for (auto& m : wantMuted_) m.store(-1); }
+Engine::Engine() { for (auto& l : lamp_) l.store(0.f); for (auto& k : knob_) k.store(0.5f); for (auto& b : bank_) for (auto& v : b) v.store(0.5f); for (auto& b : stored_) for (auto& v : b) v.store(0.5f); for (auto& v : want_) v.store(0.5f); for (auto& v : amountStored_) v.store(0.5f); for (auto& b : btn_) b.store(false); for (auto& b : down_) b.store(false); for (auto& m : wantMuted_) m.store(-1); }
 Engine::~Engine() { stop(); }
 
 int Engine::latencyFor(double hostRate) {
@@ -154,7 +154,7 @@ void Engine::applyControls(Machine& m) {
     {   // the sidechain amounts: only in sidechain mode, and not while the VU + MODE command runs
         auto pending = [&](int b) { return std::fabs(want_[b].load() - amountStored_[b].load()) > 0.012f; };
         const bool wanted = pending(0) || pending(1) || pending(2);
-        if (m.am == 0 && wanted && sidechainMode_.load() && m.combo == 0 && engaged) { m.am = 1; m.amMs = 0; }
+        if (m.am == 0 && wanted && sidechainMode_.load() && m.combo == 0 && engaged && !btn_[kVu].load()) { m.am = 1; m.amMs = 0; }
         if (m.am >= 1 && m.am <= 2) m.autoHold[kVu] = 2;
         if (m.am == 1 && m.downMs[kVu] >= kLongPressMs) {
             m.am = 2; m.amMs = 0; m.amBand = pending(0) ? 0 : pending(1) ? 1 : pending(2) ? 2 : -1;
@@ -172,6 +172,7 @@ void Engine::applyControls(Machine& m) {
         if (m.holdMs[b] > 0 && !btn_[b].load()) m.holdMs[b]--;
         if (m.autoHold[b] > 0) m.autoHold[b]--;
         m.downMs[b] = down ? m.downMs[b] + 1 : 0;
+        down_[b].store(down, std::memory_order_relaxed);
         if (down) in[kButtonPin[b].port] &= (uint16_t)~(1u << kButtonPin[b].pin);
     }
     for (int p = 0; p < 5; p++) m.mcu.setGpioIn(p, in[p]);
@@ -320,8 +321,10 @@ void Engine::lampStep(Machine& m) {
     float d[80]; m.mcu.sampleDuty(d);
     for (int i = 0; i < kLamps; i++) { const Pin p = lampPin(i); const float v = lamp_[i].load(std::memory_order_relaxed); lamp_[i].store(v + 0.1f * (d[p.port * 16 + p.pin] - v), std::memory_order_relaxed); }
     if (lamp_[kLampEngaged].load(std::memory_order_relaxed) > 0.5f) {   // a muted band's lamp is semi-dimmed; when bypassed every lamp is dim, so keep the last answer
-        int bits = 0; for (int b = 0; b < 3; b++) bits |= (lamp_[kLampMute + b].load(std::memory_order_relaxed) < 0.6f) << b;
-        mutedBits_.store(bits, std::memory_order_relaxed);
+        // measured: lit (about 1) = compressor on, semi-dimmed (about 0.2) = muted, off (0) = compressor off
+        int muted = 0, comp = 0;
+        for (int b = 0; b < 3; b++) { const float v = lamp_[kLampMute + b].load(std::memory_order_relaxed); muted |= (v > 0.08f && v < 0.6f) << b; comp |= (v >= 0.6f) << b; }
+        mutedBits_.store(muted, std::memory_order_relaxed); compBits_.store(comp, std::memory_order_relaxed);
     }
 }
 

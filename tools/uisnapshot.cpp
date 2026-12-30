@@ -68,6 +68,17 @@ int main(int argc, char** argv) {
             for (int s = 1; s <= 8; ++s) { vu->mouseDrag(ev(vu, from + (over - from) * (s / 8.f), true)); pump(0.03); }
             vu->mouseUp(ev(vu, over, true)); pump(2.5);
             const auto q = processor.engine().leds(); std::printf("VU held %d ms, dragged to MODE, released -> vu lamp %.2f, mode lamps (m/side,comp,eq) %.2f %.2f %.2f\n", v, q.vu, q.mode[0], q.mode[1], q.mode[2]);
+        } else if (std::sscanf(a.c_str(), "altmode:%d", &v) == 1) {   // Option held and a click on MODE: the VU + MODE command; prints what the firmware's VU and MODE inputs do meanwhile
+            auto* mode = panel.control("mode"); if (!mode) continue;
+            const juce::Point<float> mid((float)mode->getWidth() / 2, (float)mode->getHeight() / 2);
+            auto& e = processor.engine(); const bool before = e.sidechainMode();
+            altDown = true; downPos = mid; mode->mouseDown(ev(mode, mid, false)); pump(v / 1000.0); mode->mouseUp(ev(mode, mid, true)); altDown = false;
+            std::printf("Option + click on MODE (held %d ms):  firmware inputs seen down (VU, MODE) at 0.2 s intervals:", v);
+            for (int k = 0; k < 12; ++k) { pump(0.2); std::printf(" %d%d", (int)e.pressed(sm::kVu), (int)e.pressed(sm::kMode)); }
+            std::printf("\n  sidechain mode %d -> %d\n", (int)before, (int)e.sidechainMode());
+        } else if (std::sscanf(a.c_str(), "optkey:%d", &v) == 1) {   // the Option key down (1) or up (0) over the panel: the firmware's VU input follows, and the panel draws what the firmware sees
+            panel.followOption(v); pump(0.3); auto& e = processor.engine();
+            std::printf("Option %s: firmware VU input down %d, MODE down %d, VU lamp %.2f\n", v ? "down" : "up", (int)e.pressed(sm::kVu), (int)e.pressed(sm::kMode), e.leds().vu);
         } else if (std::sscanf(a.c_str(), "focus:%31s", name) == 1) {
             auto* c = panel.control(name); if (!c) { std::printf("no control %s\n", name); continue; }
             c->focusGained(juce::Component::focusChangedByTabKey); pump(0.3); std::printf("focus ring on %s\n", name);

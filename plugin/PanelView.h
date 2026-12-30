@@ -19,6 +19,7 @@ public:
     explicit PanelView(MeisterProcessor& owner);
     ~PanelView() override;
     void paint(juce::Graphics& g) override;
+    void followOption(int forceOption = -1);          // Option held over the panel holds the firmware's VU input (forceOption 0 or 1: for tests)
     void refresh();                                   // from the 30 Hz timer: repaints only if something that is shown has changed
 
     // The input component of a control by its manifest name (for tests); nullptr if it has none.
@@ -36,5 +37,7 @@ private:
     ui::PanelPainter painter_;
     ui::Model model_;
     std::vector<std::unique_ptr<juce::Component>> inputs_;
+    int optionForced_ = -1;                           // tests: stands in for the key
+    bool optionVu_ = false;                           // Option is down over the panel, so the firmware's VU input is held (the pedal's shift)
     std::vector<int> inputOf_;                        // control index -> inputs_ index, or -1
 };

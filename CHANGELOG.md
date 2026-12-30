@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Mute buttons show the firmware's three lamp states: fully lit = band compressor on, semi-dimmed = muted, off = compressor off (a hold over 1.5 s toggles it). A band with its
+  compressor off is no longer taken for muted. Holding Option over the panel (read from the hardware key state on macOS, as the host keeps the key events) holds the firmware's VU input (the pedal's shift key), so VU is drawn pressed; a click on MODE with Option held is the VU + MODE command, and the band knobs show their sidechain amounts. Amounts set while Option is down are applied after it is released. Buttons are drawn pressed only when the firmware's switch input is (VU shows pressed while the engine holds it for the command).
 - Sidechain amounts: parameters Sidechain low / mid / high band (0.5 = none, below ducks the band when the key is loud, above boosts), applied by the engine in firmware time while the
   pedal is in sidechain mode; Option-drag on a band knob sets them from the panel. The sidechain feed is |x| with silence at 0, which is what the firmware's envelope follower expects.
 - Sidechain input bus (off until the host connects it; mono or stereo, mixed to one channel). It reaches the firmware's expression / sidechain input at 96 kHz, but only while

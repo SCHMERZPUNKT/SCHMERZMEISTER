@@ -2,10 +2,21 @@
 
 #include "Processor.h"
 
+#if JUCE_MAC
+ #include <CoreGraphics/CoreGraphics.h>
+#endif
+
 namespace {
 
-// A lit mute button means the band is muted. The one place to change if the other way round is wanted.
-constexpr bool kLitMeansMuted = true;
+// Whether Option is physically down. JUCE's own answer on macOS only follows the key events the plugin window is sent, which a host window usually keeps for itself.
+bool optionDown() {
+#if JUCE_MAC
+    return (CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState) & kCGEventFlagMaskAlternate) != 0;
+#else
+    return juce::ModifierKeys::getCurrentModifiersRealtime().isAltDown();
+#endif
+}
+
 // The VU button is lit when the VU shows the output, unlit when it shows the input (or the gain reduction).
 constexpr float kLampOn = 0.5f;                       // a PWM-dimmed lamp counts as lit above this brightness
 // The VU button's lamp is off for input, half lit for gain reduction, fully lit for output (the firmware dims it to about 0, 0.2 and 0.9).
@@ -113,26 +124,22 @@ struct PanelView::Switch : juce::Component {
     bool isVu() const { return binding.button == sm::kVu; }
     Switch* modeSwitch() const { return static_cast<Switch*>(owner.control("mode")); }
 
-    // VU held, dragged over MODE and released there: the pedal's two-button command (hold VU, press MODE). MODE shows pressed while the pointer is over it.
+    // VU held, dragged over MODE and released there: the pedal's two-button command (hold VU, press MODE).
     bool overMode(const juce::MouseEvent& e) const {
         auto* mode = modeSwitch(); if (mode == nullptr) return false;
         const auto p = e.getEventRelativeTo(mode).getPosition();
         return mode->hitTest(p.x, p.y);
     }
-    void hover(bool over) { if (auto* mode = modeSwitch()) if (mode->forced != over) { mode->forced = over; owner.refresh(); } }
     void startCombo() {
-        pressed = false; hover(false);
-        owner.processor_.button(sm::kVu, false);                                          // the engine keeps VU held until the firmware counts it as long, then taps MODE
-        owner.processor_.engine().requestVuModeCombo();
-        if (auto* mode = modeSwitch()) {                                                 // MODE is drawn pressed for a moment as an answer
-            mode->forced = true; owner.refresh();
-            juce::Timer::callAfterDelay(300, [safe = juce::Component::SafePointer<Switch>(mode)] { if (safe != nullptr) { safe->forced = false; safe->owner.refresh(); } });
-        }
+        pressed = false;
+        if (!owner.optionVu_) owner.processor_.button(sm::kVu, false);                                          // the engine keeps VU held until the firmware counts it as long, then taps MODE
+        owner.processor_.engine().requestVuModeCombo();                                   // the buttons are drawn pressed when the firmware's input is, not before
     }
-    void mouseDown(const juce::MouseEvent&) override { press(true); }
-    void mouseDrag(const juce::MouseEvent& e) override { if (isVu() && pressed) hover(overMode(e)); }
+    // Option held and a click on MODE is the same command as holding VU and pressing MODE.
+    void mouseDown(const juce::MouseEvent& e) override { if (binding.button == sm::kMode && e.mods.isAltDown()) { startCombo(); viaCombo = true; } else press(true); }
     void mouseUp(const juce::MouseEvent& e) override {
-        if (isVu() && pressed && overMode(e)) startCombo(); else { if (isVu()) hover(false); press(false); }
+        if (viaCombo) { viaCombo = false; return; }
+        if (isVu() && pressed && overMode(e)) startCombo(); else press(false);
     }
     bool keyPressed(const juce::KeyPress& k) override {
         if (k == juce::KeyPress::returnKey) { tap(); return true; }
@@ -158,7 +165,7 @@ struct PanelView::Switch : juce::Component {
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override { return std::make_unique<Handler>(*this); }
 
     PanelView& owner; int index; const ui::Control& control; SwitchBinding binding;
-    bool pressed = false, ring = false, forced = false;   // forced: drawn pressed because a VU drag is over it
+    bool pressed = false, ring = false, viaCombo = false;   // viaCombo: this click on MODE started the VU + MODE command
 };
 
 // ---- the panel ------------------------------------------------------------------------------------------------------------------------
@@ -182,7 +189,17 @@ PanelView::PanelView(MeisterProcessor& owner) : processor_(owner), painter_(ui::
     }
 }
 
-PanelView::~PanelView() = default;
+PanelView::~PanelView() { if (optionVu_) processor_.button(sm::kVu, false); }
+
+// Option held over the panel holds the firmware's VU input, which is what makes VU the pedal's shift key; the panel then draws VU pressed because the firmware sees it so.
+void PanelView::followOption(int forceOption) {
+    if (forceOption >= 0) optionForced_ = forceOption;
+    const bool want = optionForced_ >= 0 ? optionForced_ != 0 : optionDown() && getScreenBounds().contains(juce::Desktop::getMousePosition());
+    if (want == optionVu_) return;
+    optionVu_ = want;
+    if (auto* vu = static_cast<Switch*>(control("vuButton"))) if (vu->pressed) return;   // the VU switch itself is being held: it owns the input
+    processor_.button(sm::kVu, want);
+}
 
 juce::Component* PanelView::control(const juce::String& name) const {
     const int i = ui::Assets::get().indexOf(name);
@@ -204,13 +221,15 @@ void PanelView::buildModel(ui::Model& m) {
     auto& engine = processor_.engine();
     const bool running = engine.running();
     const auto leds = engine.leds();
+    // Option held is the pedal's "VU held": the VU button is drawn pressed and the band knobs show their sidechain amounts.
+    const bool shift = optionDown();
     for (size_t i = 0; i < controls.size(); ++i) {
         const auto& c = controls[i];
         float& v = m.value[i];
         if (c.type == ui::Type::knob) {
             const auto* b = knobFor(c.name);
             const auto* kn = inputOf_[i] >= 0 ? static_cast<const Knob*>(inputs_[(size_t)inputOf_[i]].get()) : nullptr;
-            const float position = b == nullptr ? 0.5f : kn != nullptr && kn->amount && kn->band() >= 0 ? processor_.sidechainAmount(kn->band())->get() : processor_.knob(b->knob)->get();   // the pointer shows the amount while it is being set
+            const float position = b == nullptr ? 0.5f : kn != nullptr && (kn->amount || shift) && kn->band() >= 0 ? processor_.sidechainAmount(kn->band())->get() : processor_.knob(b->knob)->get();   // the pointer shows the amount while it is being set
             v = c.angleMin + (c.angleMax - c.angleMin) * position;
         } else if (c.type == ui::Type::led) {
             bool on = false;
@@ -235,16 +254,17 @@ void PanelView::buildModel(ui::Model& m) {
                 else {
                     const int band = b->button - sm::kMuteLow;
                     const bool muted = running ? engine.muted(band) : processor_.muteParameter(band)->get();
-                    lit = muted == kLitMeansMuted ? 1.f : 0.f;
+                    lit = muted ? 0.5f : (!running || engine.compOn(band)) ? 1.f : 0.f;   // semi-dimmed = muted, fully lit = compressor on, off = compressor off
                 }
             }
-            v = sw != nullptr && (sw->pressed || sw->forced) ? 1.f : 0.f;
+            v = b != nullptr && sw != nullptr && (running ? engine.pressed(b->button) : sw->pressed) ? 1.f : 0.f;   // pressed as the firmware sees its switch
             m.lit[i] = c.frames >= 4 ? lit : 0.f;
         }
     }
 }
 
 void PanelView::refresh() {
+    followOption();
     ui::Model next = model_;
     buildModel(next);
     for (auto& input : inputs_) if (auto* k = dynamic_cast<Knob*>(input.get())) {   // the band knobs belong to the current mode
