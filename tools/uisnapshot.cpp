@@ -60,6 +60,13 @@ int main(int argc, char** argv) {
             const juce::Point<float> mid((float)c->getWidth() / 2, (float)c->getHeight() / 2);
             c->mouseDown(ev(c, mid, false)); for (int s = 1; s <= 10; ++s) { c->mouseDrag(ev(c, {mid.x, mid.y + (float)(v * s / 10)}, true)); pump(0.05); } c->mouseUp(ev(c, {mid.x, mid.y + (float)v}, true)); pump(0.8);
             std::printf("dragged %s by %d\n", name, v);
+        } else if (std::sscanf(a.c_str(), "vucombo:%d", &v) == 1) {   // mouse down on VU, held, dragged over MODE and released there
+            auto* vu = panel.control("vuButton"); auto* mode = panel.control("mode"); if (!vu || !mode) continue;
+            const juce::Point<float> from((float)vu->getWidth() / 2, (float)vu->getHeight() / 2), over = vu->getLocalPoint(mode, juce::Point<float>((float)mode->getWidth() / 2, (float)mode->getHeight() / 2));
+            vu->mouseDown(ev(vu, from, false)); pump(v / 1000.0);
+            for (int s = 1; s <= 8; ++s) { vu->mouseDrag(ev(vu, from + (over - from) * (s / 8.f), true)); pump(0.03); }
+            vu->mouseUp(ev(vu, over, true)); pump(2.5);
+            const auto q = processor.engine().leds(); std::printf("VU held %d ms, dragged to MODE, released -> vu lamp %.2f, mode lamps (m/side,comp,eq) %.2f %.2f %.2f\n", v, q.vu, q.mode[0], q.mode[1], q.mode[2]);
         } else if (std::sscanf(a.c_str(), "focus:%31s", name) == 1) {
             auto* c = panel.control(name); if (!c) { std::printf("no control %s\n", name); continue; }
             c->focusGained(juce::Component::focusChangedByTabKey); pump(0.3); std::printf("focus ring on %s\n", name);

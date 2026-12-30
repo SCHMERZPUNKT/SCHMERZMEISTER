@@ -62,6 +62,8 @@ constexpr Pin kEngagedLed = {2, 9}, kVuLed = {2, 2};
 constexpr Pin kButtonPin[kButtons] = {{2, 8}, {0, 8}, {1, 2}, {2, 3}, {2, 13}, {2, 14}, {2, 15}};   // bypass PC8, preset PA8, mode PB2, vu PC3, mutes PC13-15; active low
 constexpr int kBandKnob[3] = {kLow, kMid, kHigh};
 constexpr int kBankRampMs = 60;
+constexpr int kLongPressMs = 800;     // the firmware calls a press over about 700 ms a long one; VU held this long is not stepped when released
+constexpr int kComboTapMs = 150;
 // The firmware's working preset record (0x60 bytes, found in the disassembly: a preset is saved and recalled by copying it): per band, six words, of
 // which the first three are the knob positions (0..1, as floats) of comp, eq and m/side. Band 0 starts at +4.
 constexpr uint32_t kRecordBands = 0x10005484u;
@@ -84,6 +86,7 @@ struct Engine::Machine {
     int holdMs[kButtons] = {};
     int autoHold[kButtons] = {}, syncCool[4] = {}, syncTries[4] = {};
     uint64_t halves = 0;
+    int downMs[kButtons] = {}, combo = 0, comboLeft = 0;   // ms each switch has been down; the VU + MODE sequence: 0 idle, 1 waiting for VU's long press, 2 MODE tapped
     int mode = 0, cand = 0, candCount = 0, ramp = 0;       // the pedal's mode (0 eq, 1 comp, 2 m/side), a mode lamp seen for candCount ms, ms left in the move to the new bank
     int known[3][3] = {};                                  // ADC value last driven for each bank: what the firmware has stored for it
     int rampFrom[3] = {};
@@ -136,11 +139,20 @@ void Engine::applyControls(Machine& m) {
     };
     sync(0, wantEngaged_, wantEngaged_.load() == 1, engaged, kBypass);
     if (engaged) for (int b = 0; b < 3; b++) sync(1 + b, wantMuted_[b], wantMuted_[b].load() == 0, !muted(b), kMuteLow + b);   // mutes do not work while bypassed
+    if (wantCombo_.exchange(0) != 0 && m.combo == 0) m.combo = 1;
+    if (m.combo == 1) {
+        m.autoHold[kVu] = 2;                                                           // VU stays down whatever the user does
+        if (m.downMs[kVu] >= kLongPressMs) { m.autoHold[kMode] = kComboTapMs; m.comboLeft = kComboTapMs; m.combo = 2; }
+    } else if (m.combo == 2) {
+        m.autoHold[kVu] = 2;
+        if (--m.comboLeft <= 0) m.combo = 0;
+    }
     for (int b = 0; b < kButtons; b++) {
         if (btn_[b].load()) m.holdMs[b] = 80;                  // a click is shorter than the firmware's switch scan
         const bool down = m.holdMs[b] > 0 || m.autoHold[b] > 0;
         if (m.holdMs[b] > 0 && !btn_[b].load()) m.holdMs[b]--;
         if (m.autoHold[b] > 0) m.autoHold[b]--;
+        m.downMs[b] = down ? m.downMs[b] + 1 : 0;
         if (down) in[kButtonPin[b].port] &= (uint16_t)~(1u << kButtonPin[b].pin);
     }
     for (int p = 0; p < 5; p++) m.mcu.setGpioIn(p, in[p]);

@@ -25,7 +25,7 @@ int main(int argc, char** argv) {
     e.wantEngaged(0); outL.clear(); run(2.5, tone);
     std::printf("after wantEngaged(0): engaged=%.2f, out rms %.4f (dry = %.4f)\n", (double)e.leds().engaged, rms(outL, (size_t)(1.5 * rate), outL.size()), 0.25 / std::sqrt(2.0));
     e.wantEngaged(1); outL.clear(); run(2.5, tone);
-    std::printf("after wantEngaged(1): engaged=%d, out rms %.4f\n", (double)e.leds().engaged, rms(outL, (size_t)(1.5 * rate), outL.size()));
+    std::printf("after wantEngaged(1): engaged=%.0f, out rms %.4f\n", (double)e.leds().engaged, rms(outL, (size_t)(1.5 * rate), outL.size()));
     e.wantMuted(1, 1); outL.clear();
     for (int s = 0; s < 12; s++) { run(0.25, tone); Leds q = e.leds(); std::printf("   t=%4d ms mute lamps %.2f %.2f %.2f\n", (s + 1) * 250, q.mute[0], q.mute[1], q.mute[2]); }
     ld = e.leds(); std::printf("after mid mute: lamps low/mid/high=%.2f %.2f %.2f, out rms %.4f\n", ld.mute[0], ld.mute[1], ld.mute[2], rms(outL, (size_t)(1.5 * rate), outL.size()));

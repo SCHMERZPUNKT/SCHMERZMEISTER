@@ -6,8 +6,11 @@ namespace ui {
 
 Model Model::sample(const Assets& assets) {
     Model m;
-    for (const auto& c : assets.controls())
-        m.value.push_back(c.type == Type::knob ? c.defaultAngle : (float)c.defaultFrame);
+    for (const auto& c : assets.controls()) {
+        const bool illuminated = c.frames >= 4 && (c.type == Type::button || c.type == Type::footswitch);   // frames: released_off, pressed_off, released_on, pressed_on
+        m.value.push_back(c.type == Type::knob ? c.defaultAngle : illuminated ? (float)(c.defaultFrame & 1) : (float)c.defaultFrame);
+        m.lit.push_back(illuminated ? (float)((c.defaultFrame >> 1) & 1) : 0.f);
+    }
     m.showPointers = assets.showPointers();
     return m;
 }
@@ -32,7 +35,7 @@ void PanelPainter::paint(juce::Graphics& g, const Model& model, double pixelScal
     const int pixels = juce::jmax(1, juce::roundToInt(kDesignSize * pixelScale));
     if (pixels != cachedPixels_) rebuild(pixels);
     const auto controls = assets_.controls();
-    jassert(model.value.size() == controls.size());
+    jassert(model.value.size() == controls.size() && model.lit.size() == controls.size());
     const juce::Rectangle<float> whole(0, 0, kDesignSize, kDesignSize);
     g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
 
@@ -66,7 +69,15 @@ void PanelPainter::paint(juce::Graphics& g, const Model& model, double pixelScal
     for (size_t i = 0; i < controls.size(); ++i) if (controls[i].type == Type::knob) knobs.push_back(i);
     std::stable_sort(knobs.begin(), knobs.end(), [&](size_t a, size_t b) { return controls[a].centre.y > controls[b].centre.y; });   // lower row first
     for (auto i : knobs) sprite(controls[i], 0);                                                                                      // the body is one static frame
-    for (size_t i = 0; i < controls.size(); ++i) if (controls[i].type == Type::button || controls[i].type == Type::footswitch) sprite(controls[i], (int)model.value[i]);
+    for (size_t i = 0; i < controls.size(); ++i) {
+        const auto& c = controls[i];
+        if (c.type != Type::button && c.type != Type::footswitch) continue;
+        const int pressed = model.value[i] >= 0.5f ? 1 : 0;
+        const float lit = c.frames >= 4 ? juce::jlimit(0.f, 1.f, model.lit[i]) : 0.f;
+        if (lit < 0.02f) sprite(c, pressed);
+        else if (lit > 0.98f) sprite(c, pressed + 2);
+        else { sprite(c, pressed); g.setOpacity(lit); sprite(c, pressed + 2); g.setOpacity(1.0f); }   // half lit: the off and on frames cross-faded
+    }
     for (size_t i = 0; i < controls.size(); ++i) if (controls[i].type == Type::led) sprite(controls[i], model.value[i] >= 0.5f ? 1 : 0);
 
     // Pointers: a bar about the pointer's own pivot, from innerRadius to outerRadius.

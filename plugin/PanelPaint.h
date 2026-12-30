@@ -9,9 +9,10 @@
 namespace ui {
 
 // What is shown, per control (same order as Assets::controls()): a knob's angle in degrees (0 = up, clockwise positive), a button's or
-// footswitch's frame, an LED's 0 or 1.
+// footswitch's pressed state (0 or 1), an LED's 0 or 1. lit: how lit an illuminated button is, 0 to 1 (the sheet has an off and an on frame;
+// in between, the two are cross-faded, which is how the VU button shows its half-lit state).
 struct Model {
-    std::vector<float> value;
+    std::vector<float> value, lit;
     bool showPointers = true, glow = true;
     static Model sample(const Assets& assets);   // the manifest's sample state (what the reference picture shows)
 };

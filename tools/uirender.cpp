@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
         const auto& c = assets.controls()[i];
         if (c.type == ui::Type::knob) stress.value[i] = angles[knob++ % 3];
         else if (c.type == ui::Type::led) stress.value[i] = 1.f;
-        else stress.value[i] = (float)(c.frames - 1);   // pressed, and lit where the button can be
+        else { stress.value[i] = 1.f; stress.lit[i] = c.frames >= 4 ? 1.f : 0.f; }   // pressed, and lit where the button can be
     }
     save(render(stress), out.getChildFile("stress.png"));
     std::printf("wrote stress.png\n");

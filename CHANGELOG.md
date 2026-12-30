@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- VU button shows its three states (off, half lit, lit). Press VU, drag onto MODE and release there: the firmware's VU + MODE command (sidechain flag); the engine times it.
 - New editor from the design: sprite sheets and printed panel drawn from the manifest (Resources/ui, embedded), one component for all sprites, circular input
   areas, knob pointers drawn in code, LED glow, keyboard control and accessibility (names, values, checked state, focus ring). Size 75 % to 200 %, kept in the state.
   The firmware's own meter, mode, preset and engaged lamps are shown (the VU button is lit for the output). The old drawn panel and the separate mute lamps are gone.

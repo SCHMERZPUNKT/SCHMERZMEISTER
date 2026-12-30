@@ -8,6 +8,10 @@ namespace {
 constexpr bool kLitMeansMuted = true;
 // The VU button is lit when the VU shows the output, unlit when it shows the input (or the gain reduction).
 constexpr float kLampOn = 0.5f;                       // a PWM-dimmed lamp counts as lit above this brightness
+// The VU button's lamp is off for input, half lit for gain reduction, fully lit for output (the firmware dims it to about 0, 0.2 and 0.9).
+float vuLit(float lamp) { return lamp > 0.6f ? 1.f : lamp > 0.1f ? 0.5f : 0.f; }
+const char* vuState(float lamp) { return lamp > 0.6f ? "output" : lamp > 0.1f ? "gain reduction" : "input"; }
+// Holding VU and then pressing MODE switches the sidechain (found in the firmware, see the notes). The engine does the timing (Engine::requestVuModeCombo).
 
 struct KnobBinding { const char* name; int knob; const char* title; };
 constexpr KnobBinding kKnobs[] = {
@@ -15,7 +19,7 @@ constexpr KnobBinding kKnobs[] = {
     {"lowBand", sm::kLow, "Low band"}, {"midBand", sm::kMid, "Mid band"}, {"highBand", sm::kHigh, "High band"}};
 struct SwitchBinding { const char* name; int button; const char* title; bool illuminated; };
 constexpr SwitchBinding kSwitches[] = {
-    {"vuButton", sm::kVu, "VU shows output", true}, {"muteLow", sm::kMuteLow, "Mute low band", true}, {"muteMid", sm::kMuteMid, "Mute mid band", true},
+    {"vuButton", sm::kVu, "VU", true}, {"muteLow", sm::kMuteLow, "Mute low band", true}, {"muteMid", sm::kMuteMid, "Mute mid band", true},
     {"muteHigh", sm::kMuteHigh, "Mute high band", true}, {"mode", sm::kMode, "Mode", false}, {"bypass", sm::kBypass, "Bypass", false}, {"preset", sm::kPreset, "Preset", false}};
 constexpr const char* kModeNames[3] = {"eq", "comp", "m/side"};   // engine mode order
 
@@ -98,14 +102,40 @@ struct PanelView::Switch : juce::Component {
     }
     juce::Point<float> middle() const { return control.centre - getPosition().toFloat(); }
     bool hitTest(int x, int y) override { return juce::Point<float>((float)x, (float)y).getDistanceFrom(middle()) <= control.hitRadius; }
-    bool lit() const { return binding.illuminated && owner.model_.value[(size_t)index] >= 2.f; }
+    bool lit() const { return binding.illuminated && owner.model_.lit[(size_t)index] > 0.99f; }
 
     // The firmware sees a real press for as long as the button is held (a long press is a different command, so it matters).
     void press(bool down) { if (pressed == down) return; pressed = down; owner.processor_.button(binding.button, down); owner.refresh(); }
     void tap() { press(true); juce::Timer::callAfterDelay(100, [safe = juce::Component::SafePointer<Switch>(this)] { if (safe != nullptr) safe->press(false); }); }
+    bool isVu() const { return binding.button == sm::kVu; }
+    Switch* modeSwitch() const { return static_cast<Switch*>(owner.control("mode")); }
+
+    // VU held, dragged over MODE and released there: the pedal's two-button command (hold VU, press MODE). MODE shows pressed while the pointer is over it.
+    bool overMode(const juce::MouseEvent& e) const {
+        auto* mode = modeSwitch(); if (mode == nullptr) return false;
+        const auto p = e.getEventRelativeTo(mode).getPosition();
+        return mode->hitTest(p.x, p.y);
+    }
+    void hover(bool over) { if (auto* mode = modeSwitch()) if (mode->forced != over) { mode->forced = over; owner.refresh(); } }
+    void startCombo() {
+        pressed = false; hover(false);
+        owner.processor_.button(sm::kVu, false);                                          // the engine keeps VU held until the firmware counts it as long, then taps MODE
+        owner.processor_.engine().requestVuModeCombo();
+        if (auto* mode = modeSwitch()) {                                                 // MODE is drawn pressed for a moment as an answer
+            mode->forced = true; owner.refresh();
+            juce::Timer::callAfterDelay(300, [safe = juce::Component::SafePointer<Switch>(mode)] { if (safe != nullptr) { safe->forced = false; safe->owner.refresh(); } });
+        }
+    }
     void mouseDown(const juce::MouseEvent&) override { press(true); }
-    void mouseUp(const juce::MouseEvent&) override { press(false); }
-    bool keyPressed(const juce::KeyPress& k) override { if (k == juce::KeyPress::returnKey) { tap(); return true; } return k == juce::KeyPress::spaceKey; }
+    void mouseDrag(const juce::MouseEvent& e) override { if (isVu() && pressed) hover(overMode(e)); }
+    void mouseUp(const juce::MouseEvent& e) override {
+        if (isVu() && pressed && overMode(e)) startCombo(); else { if (isVu()) hover(false); press(false); }
+    }
+    bool keyPressed(const juce::KeyPress& k) override {
+        if (k == juce::KeyPress::returnKey) { tap(); return true; }
+        if (isVu() && k.getTextCharacter() == 's') { press(true); startCombo(); return true; }   // the same command from the keyboard
+        return k == juce::KeyPress::spaceKey;
+    }
     bool keyStateChanged(bool) override { press(juce::KeyPress::isKeyCurrentlyDown(juce::KeyPress::spaceKey)); return false; }
     void focusGained(FocusChangeType cause) override { ring = cause == focusChangedByTabKey; repaint(); }
     void focusLost(FocusChangeType) override { ring = false; press(false); repaint(); }
@@ -125,7 +155,7 @@ struct PanelView::Switch : juce::Component {
     std::unique_ptr<juce::AccessibilityHandler> createAccessibilityHandler() override { return std::make_unique<Handler>(*this); }
 
     PanelView& owner; int index; const ui::Control& control; SwitchBinding binding;
-    bool pressed = false, ring = false;
+    bool pressed = false, ring = false, forced = false;   // forced: drawn pressed because a VU drag is over it
 };
 
 // ---- the panel ------------------------------------------------------------------------------------------------------------------------
@@ -166,7 +196,7 @@ double PanelView::pixelScale() const {
 void PanelView::buildModel(ui::Model& m) {
     const auto& assets = ui::Assets::get();
     const auto& controls = assets.controls();
-    m.value.resize(controls.size());
+    m.value.assign(controls.size(), 0.f); m.lit.assign(controls.size(), 0.f);
     m.showPointers = assets.showPointers(); m.glow = true;
     auto& engine = processor_.engine();
     const bool running = engine.running();
@@ -195,16 +225,17 @@ void PanelView::buildModel(ui::Model& m) {
         } else {
             const auto* b = switchFor(c.name);
             const auto* sw = inputOf_[i] >= 0 ? static_cast<const Switch*>(inputs_[(size_t)inputOf_[i]].get()) : nullptr;   // only switches have a pressed state
-            bool lit = false;
+            float lit = 0.f;
             if (b != nullptr && b->illuminated) {
-                if (b->button == sm::kVu) lit = running && leds.vu > kLampOn;
+                if (b->button == sm::kVu) lit = running ? vuLit(leds.vu) : 0.f;
                 else {
                     const int band = b->button - sm::kMuteLow;
                     const bool muted = running ? engine.muted(band) : processor_.muteParameter(band)->get();
-                    lit = muted == kLitMeansMuted;
+                    lit = muted == kLitMeansMuted ? 1.f : 0.f;
                 }
             }
-            v = (float)((sw != nullptr && sw->pressed ? 1 : 0) + (lit && c.frames >= 4 ? 2 : 0));
+            v = sw != nullptr && (sw->pressed || sw->forced) ? 1.f : 0.f;
+            m.lit[i] = c.frames >= 4 ? lit : 0.f;
         }
     }
 }
@@ -217,7 +248,11 @@ void PanelView::refresh() {
         if (k->binding.knob == sm::kLow || k->binding.knob == sm::kMid || k->binding.knob == sm::kHigh) title << ", " << kModeNames[juce::jlimit(0, 2, processor_.engine().mode())];
         if (k->getTitle() != title) k->setTitle(title);
     }
-    if (next.value != model_.value) { model_ = next; repaint(); }
+    for (auto& input : inputs_) if (auto* s = dynamic_cast<Switch*>(input.get())) if (s->isVu()) {   // the VU button's state is in its name
+        const juce::String title = juce::String("VU shows ") + vuState(processor_.engine().leds().vu);
+        if (s->getTitle() != title) s->setTitle(title);
+    }
+    if (next.value != model_.value || next.lit != model_.lit) { model_ = next; repaint(); }
 }
 
 void PanelView::paint(juce::Graphics& g) { painter_.paint(g, model_, pixelScale()); }
